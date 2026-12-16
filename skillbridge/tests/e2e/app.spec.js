@@ -493,6 +493,12 @@ const { makePdf, makeDocx } = require('../helpers/files.js');
 const CV_TEXT = 'Salim Al Busaidi\nBachelor of Science in Business Administration, Sultan Qaboos University\nSkills: Python, MS Excel, js, customer support, Welding';
 const rows = p => p.$$eval('#cv-rows .skill-row', els => els.map(e => ({ name: e.querySelector('.skill-name').textContent, level: e.querySelector('select').value })));
 const profileSkills = p => p.$$eval('.skill-list .skill-row', els => els.map(e => ({ name: e.querySelector('.skill-name').textContent, level: e.querySelector('select').value })));
+// Match readiness bar: "X of Y skills" must agree with the bar percent, and never pass 100
+async function readiness(p) {
+  const t = await p.textContent('#strength'), m = t.match(/(\d+) (?:of|من) (\d+)/), now = Number(await p.getAttribute('#strength [role=progressbar]', 'aria-valuenow'));
+  ok(m, 'no X of Y in: ' + t); const a = Number(m[1]), b = Number(m[2]);
+  eq(now, Math.round(a / b * 100), 'bar agrees with the text'); ok(a <= b && now <= 100, 'never above 100%'); return { a, b, now, t };
+}
 test('CV: PDF upload', 'register -> onboarding -> upload a real PDF -> review form -> edit name/major/levels, remove, add -> Confirm -> profile and Matches % equal the reference; CV text is gone', async p => {
   await registerRaw(p, 'student', { name: 'Temp Name', major: 'Temp', email: 'cvpdf@test.om' });
   await p.waitForSelector('#cv-file', { state: 'attached' }); eq(await p.evaluate(() => location.hash), '#/student/onboarding');
@@ -539,8 +545,8 @@ test('CV: DOCX upload and pasted text', 'a real DOCX is read; the name and major
   ok((await p.textContent('#cv-none')).includes('did not find any skills'));
   await p.fill('#cv-skill', 'Hiking Guide'); await p.click('#cv-add'); eq((await rows(p)).map(r => r.name), ['Hiking Guide']);
   await p.click('#cv-confirm'); await p.waitForSelector('#pf-skill'); eq((await profileSkills(p)).map(r => r.name), ['Hiking Guide']);
-  // the strength bar: 1 of 5 = 20%, display only
-  eq((await p.textContent('#strength')).includes('1 of 5 skills'), true); eq((await p.getAttribute('#strength [role=progressbar]', 'aria-valuenow')), '20');
+  // the readiness bar follows the best match, display only
+  await readiness(p);
 });
 test('CV: txt, bad files and empty input', 'txt is read in the browser; wrong type, fake pdf, empty input and a scanned pdf show clear messages; Skip goes to Matches and saves nothing', async p => {
   await registerRaw(p, 'student', { name: 'Skip Sam', major: 'Art', email: 'cvtxt@test.om' });
@@ -568,16 +574,16 @@ test('CV: Arabic', 'onboarding and review in Arabic with RTL, Arabic labels, str
   await p.fill('#cv-text', 'Excel and Python'); await p.click('#cv-find'); await p.waitForSelector('#cv-confirm');
   ok((await p.textContent('h2')).includes('هل هو صحيح')); eq((await rows(p)).map(r => r.name).sort(), ['إكسل', 'بايثون'].sort());
   await p.click('#cv-confirm'); await p.waitForSelector('#pf-skill'); ok((await toasts(p)).some(t => t.includes('تم حفظ ملفك')));
-  const m2 = await p.textContent('#strength'); ok(m2.includes('قوة الملف الشخصي') && m2.includes('2 من 5 مهارات') && m2.includes('40%'), m2);
+  const m2 = await readiness(p); ok(m2.t.includes('جاهزيتك للمطابقة') && m2.t.includes('مهارات لوظيفة'), m2.t);
   await p.click('#cv-import'); await p.waitForSelector('#cv-text'); await p.click('#cv-find'); await p.waitForFunction(() => /اختر ملفًا أو الصق/.test(document.querySelector('.errors').textContent));
   eq(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
 });
-test('CV: guards and strength', 'anonymous and employer cannot open onboarding; strength bar caps at 100% and does not change any score', async p => {
+test('CV: guards and strength', 'anonymous and employer cannot open onboarding; readiness bar agrees with the best match and does not change any score', async p => {
   await p.goto(p.base + '/#/student/onboarding'); await p.waitForSelector('#login-submit');
   await demoEmployer(p); await p.goto(p.base + '/#/student/onboarding'); await p.waitForSelector('.card input[list="dl-sectors"]');
   await logout(p); await demoStudent(p); const before = await cards(p);
-  await goTab(p, 'profile', '#strength'); eq(await p.getAttribute('#strength [role=progressbar]', 'aria-valuenow'), '100'); ok((await p.textContent('#strength')).includes('7 of 5 skills'));
-  await switchTo(p, 'Khalid Al Harthi'); ok((await p.textContent('#strength')).includes('6 of 5')); ok(await p.isDisabled('#cv-import'), 'import is off in read-only view');
+  await goTab(p, 'profile', '#strength'); const r1 = await readiness(p); eq([r1.a, r1.b, r1.now], [5, 5, 100], 'Aisha meets all 5 skills of her best match');
+  await switchTo(p, 'Khalid Al Harthi'); await readiness(p); ok(await p.isDisabled('#cv-import'), 'import is off in read-only view');
   await p.click('#tab-matches'); await p.waitForSelector('.job'); await switchTo(p, 'Aisha Al Balushi'); await p.waitForSelector('.job'); eq(await cards(p), before, 'scores unchanged');
 });
 
