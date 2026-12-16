@@ -1,0 +1,76 @@
+SKILLBRIDGE OMAN: WHAT-IF LAB - PROMPT LOG
+Prompt Spark 2026, Challenge B
+
+Three of the prompts we gave the AI assistant while building the app. The prompt texts are real, copied from our session and shortened where marked [...]. "What was fixed" comes from PROMPT_LOG_NOTES.md, PROGRESS.md and the git history.
+
+
+=====================================================================
+PROMPT 1: Phases 3 to 8, one autonomous run (the core app)
+=====================================================================
+
+PROMPT (shortened):
+"AUTONOMOUS RUN: finish Phases 3 to 8 of IMPLEMENTATION_PLAN.md without asking me anything except permission to install tools. Read PROGRESS.md, CLAUDE.md and all 6 spec docs first. If something is unclear, pick the simplest reading of the docs, note it in PROGRESS.md, and continue. The spec docs and the challenge rules win over your own ideas. Do not add features outside the docs.
+PHASE 3 details: render() rebuilds the page, so forms must NOT re-render on keystroke. Keep Employer form drafts in a variable so they survive a re-render and clear only after a successful save. Profile logic (upsertSkill with no duplicates by skillKey, removeSkill, addStudent with validateStudent) goes in js/store.js as plain functions with tests. [...] Gap report dialog (M4), Show math drawer on every card (M8) [...]
+SELF-TESTING: test everything yourself after EVERY phase. Run all node tests and the Playwright suite in headless Chromium. Zero console errors. Write tests/reference.test.js with a SEPARATE, simple exact implementation and compare it to SB.scoring on 2000 random students/listings including .5 cases. Take screenshots of every tab in EN and AR at 1280px and 390px, LOOK at them and fix layout, overflow, RTL and contrast problems. Any failure: up to 3 fixes, then log it in BLOCKERS.md and move on. [...]
+GIT: commit after each phase with exactly these messages [...]. No AI tool or company name in commits. [...]
+Reply briefly and avoid extra steps."
+
+WHAT THE AI PRODUCED:
+Phases 3 to 8 as 7 commits on main: profile tab, employer form, gap report, math drawer, Top 3 with course cards, filters and search, English/Arabic with RTL, What-If Lab with the 70% counter, JSON import/export, an independent reference test, and a Playwright end-to-end suite (41 checks passing at the end of Phase 8).
+
+WHAT WE FIXED AFTERWARDS (three real problems found by the tests or the screenshots):
+1. The starting data was saved only after a first change, so a fresh load left the browser storage empty and a test that read it crashed. Fix: save once at start-up.
+2. In Arabic, numbers such as "0 / 2" and "38% -> 63%" appeared backwards because right-to-left layout flipped them. Found by looking at the Arabic screenshots. Fix: wrap numbers and formulas in <bdi dir="ltr"> and use a left-pointing arrow in Arabic sentences.
+3. Arabic keyword search found nothing, because the filter searched only English text and listing skills have no Arabic field. Fix: pass an Arabic-label lookup from the dictionaries into the filter, with a test for skill, sector, location and type.
+
+
+=====================================================================
+PROMPT 2: Phase 10, from one-file app to a real multi-page web app
+=====================================================================
+
+PROMPT (shortened):
+"Phase 10 (big, autonomous). Goal: turn SkillBridge Oman into a real multi-page web app with a landing page, login and register for two roles (student, employer), and a SQLite database. All challenge requirements, must-haves, nice-to-haves and bonus features must still work, end to end. No admin role.
+SAFETY FIRST: make sure all current tests pass. Then `git tag v1-stable` on the current main and push the tag. Work on branch `v2-app`. Commit after each step and push the branch. Merge into main only at the very end, when everything passes. Never break the scoring engine: js/scoring.js keeps its logic. All old golden results and all old tests must stay identical.
+1. SERVER AND DATABASE: prefer zero extra packages (Node's built-in SQLite). One command `node server.js` serves the static files and a JSON API. Tables: users, sessions, students, student_skills, employers, listings, listing_skills. Parameterised queries only. Salted scrypt or PBKDF2 passwords, HttpOnly SameSite=Lax session cookie, server-side role checks on every route, server validation with the same rules as the app. Seed: the 3 existing students, 7 existing listings, one demo employer. Add API tests: register, login, wrong password, role guards, validation, persistence after server restart, SQL injection strings, XSS strings.
+2. PAGES AND FLOW (hash router, route guards): landing page, login and register pages, student area, employer area with "Scored for 3 students" panel, friendly 404, Arabic and English with RTL.
+3. DESIGN: design-token file, animations that respect prefers-reduced-motion, original inline SVG hero, mobile first, no horizontal overflow at 390px.
+4. TESTING: re-run all old tests plus new ones; Playwright must cover landing, register, login, wrong password, logout, route guards, the whole challenge checklist, persistence after refresh AND after a server restart, XSS and SQL strings, keyboard use. Take screenshots in EN and AR at 1280px and 390px, LOOK at them, fix everything ugly or broken. [...]
+5. DOCS AND FINISH: README, PROGRESS.md requirement-to-test table, zip note. [...] When everything passes, merge v2-app into main, push, and report. [...]
+Reply briefly and avoid extra steps."
+(The prompt also pointed the AI at an earlier project folder for flow ideas, read only. That part is left out here.)
+
+WHAT THE AI PRODUCED:
+A Node server with built-in SQLite and a JSON API, a hash-router front end (landing, login, register, student area, employer area, 404), a design-token stylesheet, and tests. At the end: 14 API tests, 32 Playwright tests, all older unit tests still passing, the scoring file unchanged. Merged into main via branch v2-app.
+
+WHAT WE FIXED AFTERWARDS:
+1. All demo users first got the same password hash and salt. Fix: hash each demo password with its own salt; an API test now checks that the salts differ.
+2. The first Playwright run had 9 failing tests. Several were only the browser logging expected 4xx answers (wrong password, duplicate email) as console errors; the test harness now ignores those and still fails on real errors. The others were wrong text in test expectations and a test that clicked a job card while on the Top 3 tab.
+3. After adding the math drawer, one wide table pushed a job card to 460px on a 390px phone. The layout test caught it. Fix: grid columns with minmax(0, 1fr) so the table scrolls inside its own box.
+4. The API test run hung because the server waited for open connections. Fix: close all connections when the test server stops.
+
+
+=====================================================================
+PROMPT 3: CV onboarding (upload a PDF or Word file, review, confirm)
+=====================================================================
+
+PROMPT (shortened):
+"Work on a new branch v2-cv from main. Time limit: about 15 minutes. If the file upload part is not working and tested by then, build the fallback instead (paste CV text, no file upload) and say so. If even that fails, delete the branch, leave main untouched, and say so.
+1) CV onboarding (local only: no cloud AI, no network calls, the CV is never saved and never leaves this machine): after a student registers, go to #/student/onboarding. Show a drop area / button to upload a CV (.pdf, .docx or .txt, max 2 MB) and also a textarea to paste text. A "Skip" button goes to Matches. Server: POST /api/cv/extract (student role only, same CSRF and JSON rules). Check file extension AND magic bytes, parse in memory only (no temp file written, nothing stored), 15 second timeout. Use the smallest well-known npm packages for text extraction (ask me before installing). Browser: js/cv.js has pure functions extractSkills, guessName, guessMajor (whole-word, case-insensitive, with synonyms such as "ms excel" -> Excel). Review form: nothing is saved until the student presses Confirm. [...] Do NOT change js/scoring.js or any score, sort or Top 3 result.
+2) Tests: unit tests, API tests for /api/cv/extract (wrong role 403, anonymous 401, wrong file type, too large 413, fake PDF, a real small PDF and a real small DOCX made in the test, nothing written to disk), Playwright for the whole flow. Run the full suite and show the totals.
+3) Final cleanup [...]
+Reply briefly and avoid extra steps."
+
+WHAT THE AI PRODUCED:
+It asked permission, then installed pdf-parse and mammoth. It added js/cv.js and js/cvpage.js, the /api/cv/extract route, the review form, the Profile tab "Import from CV" button and profile strength bar, English and Arabic text, and tests. At the end: 10 CV unit tests, 17 API tests, 37 Playwright tests, all passing. Merged into main via branch v2-cv.
+
+WHAT WE FIXED AFTERWARDS:
+1. The first PDF test failed: only "Python" came back. The AI first suspected the skill finder, then printed the raw text and saw that the test PDF put the whole CV on one line that ran off the page. Fix: the test helper now wraps long lines.
+2. Three older tests broke because new students now land on the CV page: the register helper now clicks Skip, the click-every-button test skips "Import from CV", and one test waits for the duplicate-email message instead of reading it too early.
+3. The server cut the connection when a file was too large, so the browser never saw the 413 answer. Fix: the server keeps reading, throws the data away, and answers 413.
+
+
+=====================================================================
+NOTES
+=====================================================================
+- Prompt texts were taken from the session transcript and shortened. Nothing in them was changed apart from the "[...]" cuts.
+- We did not time the prompts; times are in the git history (git log --format=fuller).
