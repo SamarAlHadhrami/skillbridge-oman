@@ -1,7 +1,7 @@
 SKILLBRIDGE OMAN: WHAT-IF LAB - PROMPT LOG
 Prompt Spark 2026, Challenge B
 
-Three of the prompts we gave the AI assistant while building the app. The prompt texts are real, copied from our session and shortened where marked [...]. "What was fixed" comes from PROMPT_LOG_NOTES.md, PROGRESS.md and the git history.
+Three of the prompts we gave the AI assistant while building the app. The prompt texts are real, taken from our session and shortened where marked [...]. "What was fixed" comes from PROMPT_LOG_NOTES.md, PROGRESS.md and the git history.
 
 
 =====================================================================
