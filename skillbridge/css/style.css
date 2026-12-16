@@ -472,3 +472,25 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: non
 @media (prefers-reduced-motion: reduce) {
   .card:hover { box-shadow: none; }
 }
+
+/* ---------- Career hub ---------- */
+.hub { gap: var(--s-6); }
+.hub-block { scroll-margin-block-start: 120px; }
+.demand-list, .road-list, .hub-skill-list { list-style: none; padding: 0; margin: 0; display: grid; gap: var(--s-3); }
+.demand-row { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: var(--s-3) var(--s-4); display: grid; gap: var(--s-2); }
+.demand-top { display: flex; align-items: center; gap: var(--s-3); flex-wrap: wrap; }
+.demand-top strong { margin-inline-end: auto; overflow-wrap: anywhere; }
+.demand-bar { block-size: 6px; border-radius: 99px; background: var(--surface-2); overflow: hidden; }
+.demand-bar span { display: block; block-size: 100%; background: var(--brand); border-radius: 99px; }
+.chip-met { background: var(--met-soft); color: var(--met); }
+.chip-below { background: var(--below-soft); color: var(--below); }
+.chip-missing { background: var(--missing-soft); color: var(--missing); }
+.road-step { display: flex; gap: var(--s-3); align-items: flex-start; padding: var(--s-3) var(--s-4); background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
+.road-num { flex: none; inline-size: 30px; block-size: 30px; border-radius: 50%; border: 2px solid var(--brand); color: var(--brand); display: grid; place-items: center; font-weight: 700; font-size: var(--fs-sm); }
+.road-body { min-inline-size: 0; display: grid; gap: 2px; }
+.road-body strong { overflow-wrap: anywhere; }
+.hub-job summary { display: flex; align-items: center; gap: var(--s-3); flex-wrap: wrap; cursor: pointer; font-weight: 600; min-block-size: 32px; }
+.hub-job-title { margin-inline-end: auto; overflow-wrap: anywhere; }
+.hub-skill-list { margin-block-start: var(--s-3); gap: var(--s-2); }
+.hub-skill { display: flex; align-items: center; gap: var(--s-3); flex-wrap: wrap; padding-block: var(--s-2); border-block-start: 1px solid var(--line); }
+.hub-skill-name { flex: 1; min-inline-size: 10rem; overflow-wrap: anywhere; }
