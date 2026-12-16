@@ -1,0 +1,248 @@
+// JSON API: auth, students, listings, import, reset. All SQL is parameterised; roles are checked on the server.
+const crypto = require('crypto');
+const util = require('util');
+const db_ = require('./db.js');
+const scoring = require('../js/scoring.js');
+
+const scrypt = util.promisify(crypto.scrypt);
+const COOKIE = 'sb_session';
+const SESSION_DAYS = 7;
+const EMAIL_RE = /^[^\s@<>"'`;,]+@[^\s@<>"'`;,]+\.[^\s@<>"'`;,]{2,}$/;
+
+class ApiError extends Error {
+  constructor(status, code, extra) { super(code); this.status = status; this.code = code; this.extra = extra; }
+}
+
+// Hash a password with a random salt (scrypt)
+async function hashPassword(password) {
+  const salt = crypto.randomBytes(16);
+  return 'scrypt$' + salt.toString('hex') + '$' + (await scrypt(password, salt, 64)).toString('hex');
+}
+
+// Constant-time password check
+async function verifyPassword(password, stored) {
+  const parts = String(stored).split('$');
+  if (parts[0] !== 'scrypt' || parts.length !== 3) return false;
+  const want = Buffer.from(parts[2], 'hex'), got = await scrypt(password, Buffer.from(parts[1], 'hex'), 64);
+  return want.length === got.length && crypto.timingSafeEqual(want, got);
+}
+
+const sha256 = s => crypto.createHash('sha256').update(s).digest('hex');
+const clean = v => String(v == null ? '' : v).trim().replace(/\s+/g, ' ');
+
+function createApi(db, opts) {
+  const demo = !!(opts && opts.demo);
+  const attempts = new Map(); // login rate limit: key -> [timestamps]
+
+  // Build the session cookie header value
+  function cookie(token, maxAge) {
+    return COOKIE + '=' + token + '; HttpOnly; SameSite=Lax; Path=/; Max-Age=' + maxAge;
+  }
+
+  // Start a session for a user; returns the Set-Cookie value
+  function startSession(userId) {
+    const token = crypto.randomBytes(32).toString('base64url');
+    db.prepare('DELETE FROM sessions WHERE expires_at < ?').run(Date.now());
+    db.prepare('INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?,?,?)').run(sha256(token), userId, Date.now() + SESSION_DAYS * 864e5);
+    return cookie(token, SESSION_DAYS * 86400);
+  }
+
+  // Read the cookie token from the request
+  function tokenOf(req) {
+    const m = /(?:^|;\s*)sb_session=([A-Za-z0-9_-]+)/.exec(req.headers.cookie || '');
+    return m ? m[1] : null;
+  }
+
+  // Logged-in user (or null) with role ids attached
+  function currentUser(req) {
+    const t = tokenOf(req);
+    if (!t) return null;
+    const u = db.prepare('SELECT u.id, u.email, u.role, u.name FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND s.expires_at > ?').get(sha256(t), Date.now());
+    if (!u) return null;
+    const out = { id: u.id, email: u.email, role: u.role, name: u.name };
+    if (u.role === 'student') out.studentId = (db.prepare('SELECT id FROM students WHERE user_id = ?').get(u.id) || {}).id;
+    else { const e = db.prepare('SELECT id, company_name FROM employers WHERE user_id = ?').get(u.id) || {}; out.employerId = e.id; out.company = e.company_name; }
+    return out;
+  }
+
+  const need = user => { if (!user) throw new ApiError(401, 'unauthorized'); return user; };
+  const needRole = (user, role) => { need(user); if (user.role !== role) throw new ApiError(403, 'forbidden'); return user; };
+
+  // Public shape of the logged-in user
+  function userOut(u) {
+    const o = { id: String(u.id), email: u.email, role: u.role, name: u.name };
+    if (u.role === 'student') o.studentId = String(u.studentId); else { o.employerId = String(u.employerId); o.company = u.company; }
+    return o;
+  }
+
+  // All students with skills
+  function studentsOut(onlyId) {
+    const rows = onlyId ? db.prepare('SELECT * FROM students WHERE id = ?').all(onlyId) : db.prepare('SELECT * FROM students ORDER BY id').all();
+    const skills = db.prepare('SELECT student_id, name, level FROM student_skills ORDER BY rowid').all();
+    return rows.map(s => ({ id: String(s.id), name: s.name, major: s.major, hasLogin: s.user_id != null,
+      skills: skills.filter(k => k.student_id === s.id).map(k => ({ name: k.name, level: k.level })) }));
+  }
+
+  // All listings with skills and company
+  function listingsOut(onlyId) {
+    const rows = onlyId
+      ? db.prepare('SELECT l.*, e.company_name FROM listings l LEFT JOIN employers e ON e.id = l.employer_id WHERE l.id = ?').all(onlyId)
+      : db.prepare('SELECT l.*, e.company_name FROM listings l LEFT JOIN employers e ON e.id = l.employer_id ORDER BY l.id').all();
+    const skills = db.prepare('SELECT listing_id, name, importance, min_level FROM listing_skills ORDER BY rowid').all();
+    return rows.map(l => {
+      const o = { id: String(l.id), title: l.title, sector: l.sector, location: l.location, type: l.type, omanisation: l.omanisation === 1,
+        employerId: l.employer_id == null ? null : String(l.employer_id), company: l.company_name || null, createdAt: l.created_at,
+        skills: skills.filter(k => k.listing_id === l.id).map(k => ({ name: k.name, need: k.importance, minLevel: k.min_level })) };
+      if (l.title_ar) o.ar = { title: l.title_ar };
+      return o;
+    });
+  }
+
+  const handlers = {
+    // POST /api/register
+    async register(req, body) {
+      const role = body.role, email = clean(body.email).toLowerCase(), password = String(body.password == null ? '' : body.password);
+      const errors = [];
+      if (role !== 'student' && role !== 'employer') errors.push({ code: 'role_invalid' });
+      if (!EMAIL_RE.test(email) || email.length > 120) errors.push({ code: 'email_invalid' });
+      if (password.length < 8) errors.push({ code: 'password_short' });
+      if (password.length > 200) errors.push({ code: 'text_too_long' });
+      const name = clean(body.name);
+      if (!name) errors.push({ code: role === 'employer' ? 'company_required' : 'name_required' });
+      let major = '';
+      if (role === 'student') { major = clean(body.major); if (!major) errors.push({ code: 'major_required' }); }
+      if (name.length > 60 || major.length > 60) errors.push({ code: 'text_too_long' });
+      if (errors.length) throw new ApiError(400, 'validation', { errors });
+      if (db.prepare('SELECT 1 FROM users WHERE email = ?').get(email)) throw new ApiError(409, 'email_taken');
+      const hash = await hashPassword(password);
+      const uid = Number(db.prepare('INSERT INTO users (email, password_hash, role, name, created_at) VALUES (?,?,?,?,?)').run(email, hash, role, name, new Date().toISOString()).lastInsertRowid);
+      if (role === 'student') db_.insertStudent(db, uid, name, major, []);
+      else db.prepare('INSERT INTO employers (user_id, company_name) VALUES (?,?)').run(uid, name);
+      return { status: 201, setCookie: startSession(uid), body: { user: userOut(currentUserById(uid)) } };
+    },
+
+    // POST /api/login
+    async login(req, body) {
+      const email = clean(body.email).toLowerCase(), password = String(body.password == null ? '' : body.password);
+      const key = email + '|' + (req.socket.remoteAddress || ''), now = Date.now();
+      const recent = (attempts.get(key) || []).filter(t => now - t < 10 * 60 * 1000);
+      if (recent.length >= 10) throw new ApiError(429, 'too_many_attempts');
+      const u = db.prepare('SELECT * FROM users WHERE email = ?').get(email);
+      // always run one hash so a wrong email and a wrong password take the same time
+      const ok = await verifyPassword(password, u ? u.password_hash : 'scrypt$00$00');
+      if (!u || !ok) { recent.push(now); attempts.set(key, recent); throw new ApiError(401, 'bad_credentials'); }
+      attempts.delete(key);
+      return { setCookie: startSession(u.id), body: { user: userOut(currentUserById(u.id)) } };
+    },
+
+    // POST /api/logout
+    async logout(req) {
+      const t = tokenOf(req);
+      if (t) db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(sha256(t));
+      return { setCookie: cookie('', 0), body: { ok: true } };
+    },
+
+    // GET /api/me
+    async me(req) { const u = currentUser(req); return { body: { user: u ? userOut(u) : null, demo } }; },
+
+    // GET /api/students
+    async students(req) { need(currentUser(req)); return { body: { students: studentsOut() } }; },
+
+    // GET /api/students/:id
+    async student(req, body, p) {
+      need(currentUser(req));
+      const s = studentsOut(Number(p.id))[0];
+      if (!s) throw new ApiError(404, 'not_found');
+      return { body: { student: s } };
+    },
+
+    // PUT /api/students/:id  (own profile only)
+    async updateStudent(req, body, p) {
+      const u = needRole(currentUser(req), 'student');
+      if (String(u.studentId) !== String(p.id)) throw new ApiError(403, 'forbidden');
+      const skills = Array.isArray(body.skills) ? body.skills : null;
+      const v = scoring.validateStudent({ name: body.name, major: body.major, skills: skills || [] });
+      const errors = v.errors.slice();
+      if (!skills) errors.push({ code: 'shape_invalid' });
+      else {
+        if (skills.length > 60) errors.push({ code: 'too_many_skills' });
+        skills.forEach((s, i) => { if (!s || scoring.LEVELS.indexOf(s.level) < 0) errors.push({ code: 'enum_invalid', row: i }); });
+      }
+      if (errors.length) throw new ApiError(400, 'validation', { errors });
+      db.prepare('UPDATE students SET name = ?, major = ? WHERE id = ?').run(clean(body.name), clean(body.major), Number(p.id));
+      db_.setStudentSkills(db, Number(p.id), skills);
+      return { body: { student: studentsOut(Number(p.id))[0] } };
+    },
+
+    // GET /api/listings
+    async listings(req) { need(currentUser(req)); return { body: { listings: listingsOut() } }; },
+
+    // POST /api/listings  (employers only)
+    async createListing(req, body) {
+      const u = needRole(currentUser(req), 'employer');
+      const input = { title: body.title, sector: body.sector, location: body.location, type: body.type, skills: Array.isArray(body.skills) ? body.skills : [] };
+      const v = scoring.validateListing(input);
+      if (!v.ok) throw new ApiError(400, 'validation', { errors: v.errors });
+      if (body.omanisation !== undefined && typeof body.omanisation !== 'boolean') throw new ApiError(400, 'validation', { errors: [{ code: 'enum_invalid' }] });
+      const l = { title: clean(body.title), sector: clean(body.sector), location: clean(body.location), type: body.type, omanisation: body.omanisation === true,
+        skills: input.skills.map(s => ({ name: clean(s.name), need: s.need, minLevel: s.minLevel })) };
+      const id = db_.insertListing(db, l, u.employerId);
+      return { status: 201, body: { listing: listingsOut(id)[0] } };
+    },
+
+    // POST /api/import  (adds students without a login and listings without an employer)
+    async importData(req, body) {
+      need(currentUser(req));
+      const v = scoring.validateImport(body);
+      if (!v.ok) throw new ApiError(400, 'validation', { errors: v.errors });
+      if (body.students.length > 50 || body.listings.length > 200) throw new ApiError(400, 'validation', { errors: [{ code: 'too_many_skills' }] });
+      db.exec('BEGIN');
+      try {
+        body.students.forEach(s => db_.insertStudent(db, null, clean(s.name), clean(s.major), (s.skills || []).map(k => ({ name: k.name, level: k.level }))));
+        body.listings.forEach(l => db_.insertListing(db, { title: clean(l.title), ar: l.ar && typeof l.ar.title === 'string' ? { title: l.ar.title.slice(0, 120) } : null, sector: clean(l.sector), location: clean(l.location),
+          type: l.type, omanisation: l.omanisation === true, skills: l.skills.map(k => ({ name: clean(k.name), need: k.need, minLevel: k.minLevel })) }, null));
+        db.exec('COMMIT');
+      } catch (e) { db.exec('ROLLBACK'); throw e; }
+      return { status: 201, body: { students: body.students.length, listings: body.listings.length } };
+    },
+
+    // POST /api/reset  (demo mode only): back to the seed data
+    async reset(req) {
+      need(currentUser(req));
+      if (!demo) throw new ApiError(403, 'forbidden');
+      db_.resetAndSeed(db);
+      return { setCookie: cookie('', 0), body: { ok: true } };
+    }
+  };
+
+  // User row by id, shaped like currentUser()
+  function currentUserById(uid) {
+    const u = db.prepare('SELECT id, email, role, name FROM users WHERE id = ?').get(uid);
+    if (u.role === 'student') u.studentId = (db.prepare('SELECT id FROM students WHERE user_id = ?').get(uid) || {}).id;
+    else { const e = db.prepare('SELECT id, company_name FROM employers WHERE user_id = ?').get(uid) || {}; u.employerId = e.id; u.company = e.company_name; }
+    return u;
+  }
+
+  const routes = [
+    ['POST', /^\/api\/register$/, 'register'], ['POST', /^\/api\/login$/, 'login'], ['POST', /^\/api\/logout$/, 'logout'],
+    ['GET', /^\/api\/me$/, 'me'], ['GET', /^\/api\/students$/, 'students'], ['GET', /^\/api\/students\/(\d+)$/, 'student', ['id']],
+    ['PUT', /^\/api\/students\/(\d+)$/, 'updateStudent', ['id']], ['GET', /^\/api\/listings$/, 'listings'], ['POST', /^\/api\/listings$/, 'createListing'],
+    ['POST', /^\/api\/import$/, 'importData'], ['POST', /^\/api\/reset$/, 'reset']
+  ];
+
+  // Find the handler for a request: {fn, params} or null
+  function match(method, pathname) {
+    for (const [m, re, name, keys] of routes) {
+      const r = re.exec(pathname);
+      if (r && m === method) { const params = {}; (keys || []).forEach((k, i) => { params[k] = r[i + 1]; }); return { fn: handlers[name], params }; }
+    }
+    return null;
+  }
+
+  // Does any route exist for this path (any method)?
+  const pathKnown = pathname => routes.some(([, re]) => re.test(pathname));
+
+  return { match, pathKnown, ApiError };
+}
+
+module.exports = { createApi, ApiError };

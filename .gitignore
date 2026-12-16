@@ -3,3 +3,4 @@ tests/e2e/shots/
 skillbridge/tests/e2e/shots/
 skillbridge/tests/e2e/install.log
 skillbridge/tests/e2e/results.json
+skillbridge/data/
