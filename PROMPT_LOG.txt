@@ -92,17 +92,20 @@ PROMPTS (shortened, sent one at a time):
 a) "add my applications in the job seeker, just to withdraw and also just simple statuses"
 b) "replace the Top 3 tab with a career hub where I can see skills in demand, the top 3 skills to learn, and the other skills to learn like a simple roadmap, plus all the skills for each job, so they can see everything they have to learn to get better matches. Quickly."
 c) "make the match cards look nicer, quickly" and "add the same dashboard look inside the app, quickly"
+d) "on the profile page it says 7 out of 5 skills ... what is the mistake over there? Why 5 skills? From where are you getting that?" (answer: the 5 was our own invented target, so the bar was replaced) and "in skills for each job just show what is not met and view recommended courses, very simple"
 
 WHAT THE AI PRODUCED:
-An Applications tab with a Withdraw button (asks first, only while the job is open) and a server route that only lets a student withdraw their own application. A Career hub tab with the Top 3 cards, a skills-in-demand list, a numbered roadmap, and a block per job listing every skill with Met / Below / Missing. Colour-coded match cards, stat cards on Matches, and a side menu on wide screens.
+An Applications tab with a Withdraw button (asks first, only while the job is open) and a server route that only lets a student withdraw their own application. A Career hub tab with the Top 3 cards, a skills-in-demand list, a numbered roadmap, and a block per job listing every skill with Met / Below / Missing. Colour-coded match cards, stat cards on Matches, and a side menu on wide screens. The profile bar now shows how many skills of the best match are met, and each job in the Career hub lists only the skills not met with a recommended-courses button.
 
 WHAT WE FIXED AFTERWARDS:
 1. The new test failed: after applying, the Applications tab still showed 2 rows instead of 3. The Apply action only updated the button, not the application list. Fix: reload the data after a successful apply.
 2. Five tabs did not fit the phone tab bar, which was set to four equal columns. Fix: let the bar size its columns from the number of tabs.
+3. The profile bar said "7 of 5 skills". The target of 5 was a number the AI made up (it is in none of the spec documents). We asked where it came from, and replaced the bar with a real measure: skills met for the best-matching job.
+4. Two older browser tests were out of date (one read the employer's scored panel after leaving that screen; the click-everything crawler could not click inside closed job blocks). The tests were fixed, not the app.
 
 
 =====================================================================
 NOTES
 =====================================================================
-- Prompt texts were taken from the session transcript and shortened. Nothing in them was changed apart from the "[...]" cuts and the removal of tool names.
+- Prompt texts were taken from the session transcript and shortened. Nothing in prompts 1 to 3 was changed apart from the "[...]" cuts and the removal of tool names. Prompts 4 and 5 are short versions of what we typed (some were voice-typed and rambling).
 - We did not time the prompts; times are in the git history (git log --format=fuller).

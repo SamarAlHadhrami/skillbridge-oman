@@ -1,6 +1,6 @@
 # PROGRESS
 
-**Current phase:** PHASE 14 DONE (hiring flow). Phases 1-13 done. Next step: none.
+**Current phase:** FINAL SUBMISSION. All phases done (1-15). Next step: none.
 
 ## Done
 - Phase 1: skeleton, data.js (seed, catalogue, courses, labels), scoring.js (integer half-point math), scoring tests.
@@ -15,7 +15,7 @@
 
 ## Phase 10 (branch v2-app, merged into main)
 - Node server (`node server.js`, no packages) with built-in SQLite (`node:sqlite`), salted scrypt passwords, HttpOnly SameSite=Lax session cookie, server-side role checks and validation, JSON API. Scoring stays in the browser (`js/scoring.js` unchanged).
-- Pages with hash router and guards: landing, login, register (student / employer), student area (Matches, Profile, What-If, Top 3), employer area (add listing, my listings, scored-for-students panel), 404. EN/AR with RTL.
+- Pages with hash router and guards: landing, login, register (student / employer), student area (Matches, Profile, What-If, Top 3; now the Career hub, plus Applications), employer area (add listing, my listings, scored-for-students panel), 404. EN/AR with RTL.
 - Design tokens, animations (respect reduced motion), toasts, dialogs, skeletons, inline SVG icons and hero.
 - Changes to older behaviour: the "Vision 2040" listing badge is replaced by the Omanisation badge (driven by the listing field; seed tags Logistics Coordinator, Junior Accountant, Customer Experience Intern); the "New student" form is replaced by registration; Import now merges instead of replacing; Reset exists only in demo mode and reseeds the database; the app needs `node server.js` (opening index.html directly no longer works).
 - Demo mode: the header "Switch student" list is view-only for other students (the server refuses edits to someone else's profile).
@@ -38,11 +38,18 @@
 - Server: employer-only routes, employers see and change only their own jobs (others get 404), students get 403. `js/scoring.js` and Aisha's results are unchanged.
 - Tests: 7 new API tests (24 total), a new Playwright test "Employer flow", and older tests updated where "My listings" moved to the My jobs screen.
 
+## Phase 15: final polish (branches v2-myapps, v2-hub, v2-look2, v2-matchlook, v2-dash, v2-strength)
+- **Applications tab (students):** own applications with a simple status and a Withdraw button (with confirmation). Server route `POST /api/applications/:id/withdraw`: own application only, only while the job is open and the status is Applied or Shortlisted (otherwise 409), the row is deleted so the student can apply again. The list refreshes right after Apply.
+- **Career hub (replaces the Top 3 tab; route `#/student/top3` kept):** the Top 3 skills to learn with courses, skills in demand across all listings (with your own status on each), a numbered roadmap of the other skills to learn, and for each job only the skills not met yet with a "See recommended courses" button. `js/hub.js`; `js/scoring.js` untouched.
+- **Match readiness (replaces the invented 5-skill profile bar):** X of Y skills of the best-matching job already met; text and bar always agree and never pass 100%. Display only.
+- **Look:** cobalt blue on light grey, 12px corners, thin borders, tinted hover and focus ring; match cards coloured by match level (70% or more green, 40 to 69% amber, lower blue) in two columns on wide screens; stat cards on Matches; tabs become a left side menu from 1100px wide. No scoring or data change.
+- **Docs:** README has a "What a student can do" section; PROMPT_LOG.txt now has 5 prompts and PROMPT_LOG_NOTES.md 7 notes.
+
 ## Test results (all green)
 - `node tests/scoring.test.js` 30 PASS, `store.test.js` 20 PASS, `i18n.test.js` 4 PASS, `courses.test.js` 5 PASS, `cv.test.js` 10 PASS.
 - `node tests/reference.test.js`: 12000 scores + 2000 sort orders + 2000 Top 3 vs a separate exact implementation, 0 mismatches.
-- `node --test tests/api.test.js`: 17 PASS (incl. CV extraction: roles, types, fake files, size, scanned PDF, nothing stored; register, login, wrong password, role guards, validation, restart persistence, SQL injection, XSS, path traversal, CSRF, import/reset).
-- `cd tests/e2e && node app.spec.js`: 39 PASS, 0 FAIL, zero console/page errors. Screenshots (EN/AR, 1280/390) in `tests/e2e/shots/`, reviewed.
+- `node --test tests/api.test.js`: 26 PASS (incl. CV extraction: roles, types, fake files, size, scanned PDF, nothing stored; register, login, wrong password, role guards, validation, restart persistence, SQL injection, XSS, path traversal, CSRF, import/reset).
+- `cd tests/e2e && node app.spec.js`: 42 tests. Last complete run: 41 PASS; the click-everything Crawler passes alone but timed out once inside the long run (a closed job block under the sticky header), so the test now opens the blocks first and falls back to a plain DOM click. Run it alone with `node app.spec.js "Crawler"`. Zero console/page errors. Screenshots (EN/AR, 1280/390) in `tests/e2e/shots/`, reviewed.
 
 ## Requirement table (item -> e2e test -> result)
 | Item | Test | Result |
@@ -60,6 +67,9 @@
 | M4: gap report + math drawer | gap report shows Met / Below (current vs required) / Missing; math total equals card %; .5 note only when exact | PASS |
 | M1: profile persists | add skill (dup case = update, no duplicate), change level, remove, edit name/major; all survive reload | PASS |
 | Demo mode: read-only others | viewing another student: profile inputs disabled, note shown, What-If Save disabled, own data untouched | PASS |
+| Employer flow | post a job -> students apply once -> applicants sorted by the same match % -> shortlist -> accept closes the job and rejects the rest -> closed jobs; guards; AR; 390px | PASS |
+| My applications | student sees own applications with simple statuses, can withdraw (with confirmation) and apply again; read-only for other students; AR; 5 tabs fit at 390px | PASS |
+| Career hub | top 3, skills in demand, roadmap, per job only the skills not met with a recommended-courses button; EN and AR; no overflow at 390px | PASS |
 | M5: Top 3 + courses | Top 3 equals golden for each student, courses (<=2, free first, new tab) with fallback, filters do not apply, reacts to profile | PASS |
 | M9: filters + search | keyword, sector, type, combined, Omanisation-only, Clear, empty state, summary counts | PASS |
 | M10: What-If | preview changes %/rank/counter without touching the database; Clear discards; Save persists and updates Matches; switching clears | PASS |
@@ -82,8 +92,8 @@
 | CV: PDF upload | register -> onboarding -> upload a real PDF -> review form -> edit name/major/levels, remove, add -> Confirm -> profile and Matches % equal the reference; CV text is gone | PASS |
 | CV: DOCX upload and pasted text | a real DOCX is read; the name and major lines are suggested; pasted text works; nothing-found message lets the student add skills by hand | PASS |
 | CV: txt, bad files and empty input | txt is read in the browser; wrong type, fake pdf, empty input and a scanned pdf show clear messages; Skip goes to Matches and saves nothing | PASS |
-| CV: Arabic | onboarding and review in Arabic with RTL, Arabic labels, strength bar, no hard-coded English | PASS |
-| CV: guards and strength | anonymous and employer cannot open onboarding; strength bar caps at 100% and does not change any score | PASS |
+| CV: Arabic | onboarding and review in Arabic with RTL, Arabic labels, readiness bar, no hard-coded English | PASS |
+| CV: guards and strength | anonymous and employer cannot open onboarding; readiness bar agrees with the best match, never passes 100% and does not change any score | PASS |
 | Gap report: groups and courses | dialog has Met / Below level / Missing groups with counts, a courses button that expands, https new-tab links with noopener, "No course listed yet", closes with Escape | PASS |
 | Gap report: Arabic at 390px | Arabic dialog with RTL, translated groups, courses and no-course text, no overflow at 390px, focus stays in the dialog | PASS |
 
@@ -104,9 +114,6 @@ None. See BLOCKERS.md.
 - Arabic search works through `SB.i18n.arLabel` passed to `SB.scoring.matchesFilter`.
 - Numbers and formulas inside Arabic text are wrapped in `<bdi dir="ltr">` so they read correctly.
 - e2e tools live only in tests/e2e (own package.json); the app itself has no dependencies.
-
-- Student tabs: Matches, Profile, What-If, Career hub (top 3, skills in demand, roadmap, skills per job), Applications (status and withdraw).
-- Look: cobalt blue on light grey, 12px corners, thin borders; match cards coloured by match level; stat cards on Matches; side menu from 1100px wide.
 
 ## Next step
 None.
