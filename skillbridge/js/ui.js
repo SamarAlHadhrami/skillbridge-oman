@@ -183,7 +183,7 @@ var SB = (typeof window !== 'undefined') ? (window.SB = window.SB || {}) : {};
         })) : el('p', { class: 'muted small gap-no-course' }, T('gap.noCourse'))]);
     }));
   }
-  function gapDialog(item) {
+  function gapDialog(item, opts) {
     var all = item.score.rows;
     var groups = ['met', 'below', 'missing'].map(function (st) {
       var rows = all.filter(function (r) { return r.status === st; });
@@ -196,7 +196,7 @@ var SB = (typeof window !== 'undefined') ? (window.SB = window.SB || {}) : {};
         })) : el('p', { class: 'muted small' }, T('gap.none'))
       ]);
     });
-    var lacking = all.filter(function (r) { return r.status !== 'met'; });
+    var lacking = all.filter(function (r) { return r.status !== 'met'; }), noCourses = !!(opts && opts.noCourses);
     var d, shown = false, panel = null;
     var toggle = el('button', { class: 'btn', type: 'button', id: 'gap-courses-btn', 'aria-expanded': 'false', 'aria-controls': 'gap-courses', onclick: function () {
       shown = !shown;
@@ -205,7 +205,7 @@ var SB = (typeof window !== 'undefined') ? (window.SB = window.SB || {}) : {};
       toggle.setAttribute('aria-expanded', String(shown)); toggle.firstChild.textContent = shown ? T('gap.hideCourses') : T('gap.showCourses');
     } }, [el('span', null, T('gap.showCourses'))]);
     var body = el('div', null, [groups,
-      el('div', { class: 'gap-courses-wrap' }, lacking.length ? [toggle] : [el('p', { class: 'note' }, T('gap.allMet'))]),
+      noCourses ? null : el('div', { class: 'gap-courses-wrap' }, lacking.length ? [toggle] : [el('p', { class: 'note' }, T('gap.allMet'))]),
       el('div', { class: 'dialog-actions' }, el('button', { class: 'btn btn-outline', type: 'button', onclick: function () { d.close(); } }, T('gap.close')))]);
     d = dialog(T('gap.title', { title: SB.i18n.listingTitle(item.listing) }), body);
   }
@@ -239,6 +239,14 @@ var SB = (typeof window !== 'undefined') ? (window.SB = window.SB || {}) : {};
     return el('div', { class: 'grid', role: 'status', 'aria-label': T('loading') }, cards);
   }
 
+  // Apply button, or the application status once applied (students only, own profile only)
+  function applyControl(l, ctx) {
+    if (ctx.readOnly || !ctx.S.me || ctx.S.me.role !== 'student') return null;
+    var st = (ctx.S.apps || {})[l.id];
+    if (st) return el('span', { class: 'chip app-status app-' + st, 'data-status': st, role: 'status' }, [el('span', { class: 'sr-only' }, T('app.status') + ': '), T('app.' + st)]);
+    return el('button', { class: 'btn apply-btn', type: 'button', onclick: function () { ctx.act.applyTo(l.id); } }, [SB.icons.icon('check', 16), el('span', null, T('apply.button'))]);
+  }
+
   // One job card with Gap report and Show math
   function jobCard(item, ctx) {
     var l = item.listing, s = item.score, open = !!ctx.ui.math[l.id];
@@ -259,6 +267,7 @@ var SB = (typeof window !== 'undefined') ? (window.SB = window.SB || {}) : {};
       el('p', { class: 'muted small' }, [ltr(pts(s.earnedHp) + ' / ' + pts(s.totalHp)), ' ' + T('matches.pts')]),
       el('div', { class: 'card-actions' }, [
         el('button', { class: 'btn btn-outline', type: 'button', onclick: function () { gapDialog(item); } }, T('gap.button')),
+        applyControl(l, ctx),
         el('button', { class: 'btn btn-outline', type: 'button', 'aria-expanded': String(open),
           onclick: function () { ctx.ui.math[l.id] = !open; ctx.act.render(); } }, open ? T('math.hide') : T('math.button'))
       ]),
@@ -459,6 +468,6 @@ var SB = (typeof window !== 'undefined') ? (window.SB = window.SB || {}) : {};
     ]);
   }
 
-  SB.ui = { skeleton: skeleton, emptyState: emptyState, reduced: reduced, leave: leave, whatif: whatif, top3: top3, el: el, toast: toast, dialog: dialog, confirmDialog: confirmDialog, matches: matches, profile: profile, employer: employer, T: T, L: L, field: field, select: select, bound: bound, errorList: errorList, pts: pts, levelOptions: levelOptions, skillDatalist: skillDatalist };
+  SB.ui = { gapDialog: gapDialog, mathDrawer: mathDrawer, skeleton: skeleton, emptyState: emptyState, reduced: reduced, leave: leave, whatif: whatif, top3: top3, el: el, toast: toast, dialog: dialog, confirmDialog: confirmDialog, matches: matches, profile: profile, employer: employer, T: T, L: L, field: field, select: select, bound: bound, errorList: errorList, pts: pts, levelOptions: levelOptions, skillDatalist: skillDatalist };
 })();
 if (typeof module !== 'undefined' && module.exports) module.exports = SB.ui;

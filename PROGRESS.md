@@ -1,6 +1,6 @@
 # PROGRESS
 
-**Current phase:** PHASE 12 DONE (clearer gap report with courses). Phases 1-11 done. Next step: none.
+**Current phase:** PHASE 14 DONE (hiring flow). Phases 1-13 done. Next step: none.
 
 ## Done
 - Phase 1: skeleton, data.js (seed, catalogue, courses, labels), scoring.js (integer half-point math), scoring tests.
@@ -30,6 +30,13 @@
 ## Phase 12: gap report (branch v2-gap)
 - The "Gap report" dialog now has three coloured groups (Met, Below level, Missing) with a count in each header, icons, the Essential/Desirable badge and the required level; Below level also shows "Your level -> Required level".
 - "See recommended courses" expands a list for every Below level and Missing skill: up to 2 courses each (title, provider, Free/Paid chip, https link in a new tab with rel=noopener) or "No course listed yet". `js/scoring.js` untouched.
+
+## Phase 14: hiring flow (branch v2-employer)
+- Database: `listings.status` (open/closed, default open) and a new `applications` table (unique per job and student; applied / shortlisted / accepted / rejected). Older database files are upgraded on start without losing data, and listings with no owner go to the demo employer. The seed adds applications from the three demo students on 3 jobs.
+- Students: "Apply" on each job card (once only, then the status chip). Closed jobs are hidden from Matches and Top 3.
+- Employers (menu: Post a job, My jobs, Shortlisted, Closed jobs): the form is its own screen; My jobs lists open jobs with applicant counts; a job screen lists applicants sorted by the normal match % (same scoring code, skills only) with a Met / Below / Missing report, Show math and Shortlist; Shortlisted groups candidates by job with Accept (confirmation; accepting rejects the other applicants and closes the job); Closed jobs shows the accepted candidate and has no reopen.
+- Server: employer-only routes, employers see and change only their own jobs (others get 404), students get 403. `js/scoring.js` and Aisha's results are unchanged.
+- Tests: 7 new API tests (24 total), a new Playwright test "Employer flow", and older tests updated where "My listings" moved to the My jobs screen.
 
 ## Test results (all green)
 - `node tests/scoring.test.js` 30 PASS, `store.test.js` 20 PASS, `i18n.test.js` 4 PASS, `courses.test.js` 5 PASS, `cv.test.js` 10 PASS.

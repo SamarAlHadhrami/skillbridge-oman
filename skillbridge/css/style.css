@@ -289,3 +289,21 @@ img, svg { max-inline-size: 100%; }
   *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
   .job:hover, .top-card:hover, .my-listing:hover, .feature:hover, .step:hover, .btn:hover, .btn:active { transform: none !important; }
 }
+
+/* Hiring flow */
+.apply-btn { min-block-size: 40px; }
+.app-status { font-weight: 700; }
+.app-applied { background: var(--brand-tint); color: var(--brand); }
+.app-shortlisted { background: var(--accent-soft); color: var(--accent-fg); }
+.app-accepted { background: var(--met-soft); color: var(--met); }
+.app-rejected { background: var(--missing-soft); color: var(--missing); }
+.applicant-list, .short-group { display: grid; gap: var(--s-3); }
+.short-group { margin-block-end: var(--s-4); }
+.applicant .job-top { align-items: flex-start; }
+.applicant .badges { flex-wrap: wrap; }
+.applicant .pct { flex: none; }
+.back-link { display: inline-flex; align-items: center; gap: var(--s-1); font-weight: 600; color: var(--brand); text-decoration: none; }
+.back-link:hover { text-decoration: underline; }
+.job-link { color: inherit; text-decoration: none; }
+.job-link:hover { color: var(--brand); text-decoration: underline; }
+.my-listing, .closed-job { display: grid; gap: var(--s-3); align-content: start; }

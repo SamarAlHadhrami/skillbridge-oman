@@ -22,11 +22,17 @@ CREATE TABLE IF NOT EXISTS employers (
 CREATE TABLE IF NOT EXISTS listings (
   id INTEGER PRIMARY KEY, title TEXT NOT NULL, title_ar TEXT, sector TEXT NOT NULL, location TEXT NOT NULL,
   type TEXT NOT NULL CHECK (type IN ('Job','Internship')), omanisation INTEGER NOT NULL DEFAULT 0,
-  employer_id INTEGER REFERENCES employers(id) ON DELETE SET NULL, created_at TEXT NOT NULL);
+  employer_id INTEGER REFERENCES employers(id) ON DELETE SET NULL, created_at TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','closed')));
 CREATE TABLE IF NOT EXISTS listing_skills (
   listing_id INTEGER NOT NULL REFERENCES listings(id) ON DELETE CASCADE, skey TEXT NOT NULL, name TEXT NOT NULL,
   importance TEXT NOT NULL CHECK (importance IN ('Essential','Desirable')),
   min_level TEXT NOT NULL CHECK (min_level IN ('Beginner','Intermediate','Advanced')), PRIMARY KEY (listing_id, skey));
+CREATE TABLE IF NOT EXISTS applications (
+  id INTEGER PRIMARY KEY, job_id INTEGER NOT NULL REFERENCES listings(id) ON DELETE CASCADE,
+  student_id INTEGER NOT NULL REFERENCES students(id) ON DELETE CASCADE,
+  status TEXT NOT NULL DEFAULT 'applied' CHECK (status IN ('applied','shortlisted','accepted','rejected')),
+  created_at TEXT NOT NULL, UNIQUE (job_id, student_id));
 `;
 
 const DEMO_PASSWORD = 'demo1234';
@@ -52,7 +58,17 @@ function open(file) {
   db.exec('PRAGMA foreign_keys = ON;');
   if (file !== ':memory:') db.exec('PRAGMA journal_mode = WAL;');
   db.exec(SCHEMA);
+  migrate(db);
   return db;
+}
+
+// Safe upgrade for databases made before the hiring flow: keeps all data
+function migrate(db) {
+  const cols = db.prepare('PRAGMA table_info(listings)').all().map(c => c.name);
+  if (cols.indexOf('status') < 0) db.exec("ALTER TABLE listings ADD COLUMN status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','closed'))");
+  // listings without an owner belong to the demo employer (when that account exists)
+  const demo = db.prepare('SELECT e.id FROM employers e JOIN users u ON u.id = e.user_id WHERE u.email = ?').get(DEMO.employer.email);
+  if (demo) db.prepare('UPDATE listings SET employer_id = ? WHERE employer_id IS NULL').run(demo.id);
 }
 
 // Insert one listing with its skills (parameterised queries only)
@@ -98,13 +114,20 @@ function seedIfEmpty(db) {
   });
   const euid = Number(addUser.run(DEMO.employer.email, hash(), 'employer', DEMO.employer.name, now).lastInsertRowid);
   const eid = Number(db.prepare('INSERT INTO employers (user_id, company_name) VALUES (?,?)').run(euid, DEMO.employer.name).lastInsertRowid);
-  data.seedListings.forEach(l => insertListing(db, Object.assign({}, l, { omanisation: OMANISATION_TITLES.indexOf(l.title) >= 0 }), eid));
+  const jobIds = {};
+  data.seedListings.forEach(l => { jobIds[l.title] = insertListing(db, Object.assign({}, l, { omanisation: OMANISATION_TITLES.indexOf(l.title) >= 0 }), eid); });
+  // a few demo applications so the employer screens are not empty
+  const studentIds = {};
+  DEMO.students.forEach(d => { studentIds[d.email] = db.prepare('SELECT s.id FROM students s JOIN users u ON u.id = s.user_id WHERE u.email = ?').get(d.email).id; });
+  const apply = db.prepare('INSERT INTO applications (job_id, student_id, status, created_at) VALUES (?,?,?,?)');
+  [['Junior Data Analyst', ['aisha@demo.om', 'khalid@demo.om', 'maryam@demo.om']], ['Software Developer Intern', ['aisha@demo.om', 'maryam@demo.om']], ['Logistics Coordinator', ['khalid@demo.om', 'maryam@demo.om']]]
+    .forEach(([title, who]) => who.forEach(e => apply.run(jobIds[title], studentIds[e], 'applied', now)));
   return true;
 }
 
 // Delete everything and seed again
 function resetAndSeed(db) {
-  db.exec('DELETE FROM sessions; DELETE FROM listing_skills; DELETE FROM listings; DELETE FROM student_skills; DELETE FROM students; DELETE FROM employers; DELETE FROM users;');
+  db.exec('DELETE FROM sessions; DELETE FROM applications; DELETE FROM listing_skills; DELETE FROM listings; DELETE FROM student_skills; DELETE FROM students; DELETE FROM employers; DELETE FROM users;');
   return seedIfEmpty(db);
 }
 
