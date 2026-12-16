@@ -2,7 +2,7 @@
 
 Read PRD.md, TRD.md, APP_FLOW.md, UI_UX_BRIEF.md, BACKEND_SCHEMA.md first. They are the spec. Do not add features that are not in them.
 
-## Rules for Claude Code (work alone inside each phase)
+## Rules for the AI assistant (work alone inside each phase)
 1. Per feature: build it, test it, fix it, then go to the next.
 2. If a test fails: try up to 3 fixes. If it still fails, write it in `BLOCKERS.md` (what, where, what you tried) and move on.
 3. Order: MUST items first, then NICE items. Never start a NICE item while a MUST item is open.
@@ -11,7 +11,7 @@ Read PRD.md, TRD.md, APP_FLOW.md, UI_UX_BRIEF.md, BACKEND_SCHEMA.md first. They 
 6. User text is never put into `innerHTML`.
 7. Keep code simple and short, with a one-line comment per function. Two students must be able to explain every part.
 8. No extra files, packages, or refactors outside the plan. No network calls.
-9. If you commit to git: no "Co-Authored-By" and no "Generated with" lines, no Claude/Anthropic name in commit text.
+9. If you commit to git: no "Co-Authored-By" and no "Generated with" lines, no AI tool or company name in commit text.
 10. At the end of each phase run all tests, then reply briefly: phase done, tests passed/failed, blockers.
 
 ## Time plan (2 hours = 120 min, 5 min spare)
@@ -82,7 +82,7 @@ N2 Export/Import JSON in the Data dialog with validation (add tests). N3 Vision 
 Done when: all tests pass, every MUST item works, README exists.
 
 ## Human roles (the two students)
-- Person A: pastes each phase prompt into Claude Code, copies its reply back to the planning chat.
+- Person A: pastes each phase prompt into the AI assistant, copies its reply back to the planning chat.
 - Person B: tests each finished phase in the browser (checklist above), writes the Prompt Log (top 3 prompts + one line each: what AI produced, what was fixed), prepares the 2-minute demo (APP_FLOW.md section 4).
 - Both: read the code map below before the demo.
 

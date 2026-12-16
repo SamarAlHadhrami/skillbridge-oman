@@ -210,3 +210,58 @@ test('import adds students and listings (validated); bad data changes nothing; r
   assert.equal((await c('GET', '/api/me')).json.user, null, 'sessions are cleared by reset');
   await s.close();
 });
+
+// ---- CV text extraction ----
+const { makePdf, makeDocx } = require('./helpers/files.js');
+const b64 = b => Buffer.from(b).toString('base64');
+function filesIn(dir) { let n = 0; for (const f of fs.readdirSync(dir, { withFileTypes: true })) n += f.isDirectory() ? filesIn(path.join(dir, f.name)) : 1; return n; }
+
+test('cv extract: anonymous 401, employer 403, student gets text from txt, real pdf and real docx', async () => {
+  const s = await start(); const c = s.client();
+  const body = { filename: 'cv.txt', data: b64('Skills: Python, Excel') };
+  assert.equal((await c('POST', '/api/cv/extract', body)).status, 401);
+  const e = s.client(); await e('POST', '/api/login', { email: 'employer@demo.om', password: 'demo1234' });
+  assert.equal((await e('POST', '/api/cv/extract', body)).status, 403);
+  await c('POST', '/api/login', { email: 'aisha@demo.om', password: 'demo1234' });
+  let r = await c('POST', '/api/cv/extract', body); assert.equal(r.status, 200); assert.equal(r.json.text, 'Skills: Python, Excel');
+  r = await c('POST', '/api/cv/extract', { filename: 'My CV.PDF', data: b64(makePdf('Name: Salim Al Busaidi. Python and SQL (Muscat)')) });
+  assert.equal(r.status, 200); assert.match(r.json.text, /Salim Al Busaidi\. Python and SQL/); assert.doesNotMatch(r.json.text, /of 1 --/);
+  r = await c('POST', '/api/cv/extract', { filename: 'cv.docx', data: b64(await makeDocx('Major: Finance\nExcel & Teamwork')) });
+  assert.equal(r.status, 200); assert.match(r.json.text, /Major: Finance/); assert.match(r.json.text, /Excel & Teamwork/);
+  await s.close();
+});
+
+test('cv extract: wrong type, fake files, empty, scanned pdf, too large, bad json', async () => {
+  const s = await start(); const c = s.client(); await c('POST', '/api/login', { email: 'aisha@demo.om', password: 'demo1234' });
+  const post = (filename, buf) => c('POST', '/api/cv/extract', { filename, data: b64(buf) });
+  assert.equal((await post('cv.exe', 'MZ....')).status, 415);
+  assert.equal((await post('cv', 'hello')).status, 415);
+  assert.equal((await post('cv.pdf', 'this is not a pdf')).status, 400);
+  assert.equal((await post('cv.docx', 'this is not a zip')).status, 400);
+  assert.equal((await post('cv.txt', Buffer.from([0x80, 0, 1, 2]))).status, 400, 'binary renamed to .txt');
+  assert.equal((await post('cv.pdf', Buffer.concat([Buffer.from('%PDF-1.4\n'), Buffer.from('garbage not a real pdf')]))).status, 400, 'right magic bytes, broken body');
+  assert.equal((await c('POST', '/api/cv/extract', { filename: 'cv.txt', data: '' })).status, 400);
+  assert.equal((await c('POST', '/api/cv/extract', { filename: 'cv.txt' })).status, 400);
+  assert.equal((await c('POST', '/api/cv/extract', { filename: 'cv.txt', data: '!!notbase64!!' })).status, 400);
+  assert.equal((await post('cv.pdf', makePdf(''))).status, 422, 'a pdf with no text asks the student to paste it');
+  assert.equal((await post('cv.txt', '   \n  ')).status, 422);
+  assert.equal((await post('cv.txt', Buffer.alloc(2 * 1024 * 1024 + 1, 97))).status, 413);
+  assert.equal((await post('cv.txt', Buffer.alloc(2 * 1024 * 1024, 97))).status, 200, 'exactly 2 MB is accepted');
+  assert.equal((await c('POST', '/api/cv/extract', { filename: 'cv.txt', data: 'x'.repeat(4 * 1024 * 1024) })).status, 413, 'body over the route limit');
+  const raw = await fetch(s.base + '/api/cv/extract', { method: 'POST', headers: { 'content-type': 'text/plain' }, body: 'x' }); assert.equal(raw.status, 415);
+  await s.close();
+});
+
+test('cv extract: stores nothing (no rows, no files written)', async () => {
+  const s = await start(); const c = s.client(); await c('POST', '/api/login', { email: 'aisha@demo.om', password: 'demo1234' });
+  const before = filesIn(tmp), tablesBefore = JSON.stringify(s.server.db.prepare("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name").all());
+  const marker = 'UNIQUE-CV-MARKER-12345';
+  await c('POST', '/api/cv/extract', { filename: 'cv.pdf', data: b64(makePdf(marker)) });
+  await c('POST', '/api/cv/extract', { filename: 'cv.docx', data: b64(await makeDocx(marker)) });
+  assert.equal(filesIn(tmp), before, 'no temp file created');
+  assert.equal(JSON.stringify(s.server.db.prepare("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name").all()), tablesBefore);
+  const dump = s.server.db.prepare('SELECT name FROM students').all().concat(s.server.db.prepare('SELECT skey FROM student_skills').all());
+  assert.ok(!JSON.stringify(dump).includes(marker));
+  await s.close();
+  assert.ok(!fs.readFileSync(s.dbFile).includes(marker), 'text not in the database file');
+});

@@ -6,6 +6,7 @@ const scoring = require('../js/scoring.js');
 
 const scrypt = util.promisify(crypto.scrypt);
 const COOKIE = 'sb_session';
+const MAX_CV_BYTES = 2 * 1024 * 1024;
 const SESSION_DAYS = 7;
 const EMAIL_RE = /^[^\s@<>"'`;,]+@[^\s@<>"'`;,]+\.[^\s@<>"'`;,]{2,}$/;
 
@@ -191,6 +192,41 @@ function createApi(db, opts) {
     },
 
     // POST /api/import  (adds students without a login and listings without an employer)
+    // Pull plain text out of an uploaded CV. In memory only: nothing is written to disk or stored.
+    async cvExtract(req, body) {
+      needRole(currentUser(req), 'student');
+      const name = typeof body.filename === 'string' ? body.filename : '';
+      const ext = (/\.([A-Za-z0-9]{1,5})$/.exec(name) || [])[1];
+      const kind = ext && ext.toLowerCase();
+      if (kind !== 'pdf' && kind !== 'docx' && kind !== 'txt') throw new ApiError(415, 'unsupported_type');
+      if (typeof body.data !== 'string' || !body.data || !/^[A-Za-z0-9+/=\s]+$/.test(body.data)) throw new ApiError(400, 'file_invalid');
+      const buf = Buffer.from(body.data, 'base64');
+      if (buf.length > MAX_CV_BYTES) throw new ApiError(413, 'too_large');
+      if (!buf.length) throw new ApiError(400, 'file_invalid');
+      let text;
+      const work = (async () => {
+        if (kind === 'pdf') {
+          if (buf.subarray(0, 5).toString('latin1') !== '%PDF-') throw new ApiError(400, 'file_invalid');
+          const { PDFParse } = require('pdf-parse');
+          const parser = new PDFParse({ data: new Uint8Array(buf) });
+          try { return (await parser.getText()).text.replace(/^-- \d+ of \d+ --$/gm, ''); } finally { await parser.destroy().catch(() => {}); }
+        }
+        if (kind === 'docx') {
+          if (buf[0] !== 0x50 || buf[1] !== 0x4b || buf[2] !== 3 || buf[3] !== 4) throw new ApiError(400, 'file_invalid');
+          return (await require('mammoth').extractRawText({ buffer: buf })).value;
+        }
+        if (buf.includes(0)) throw new ApiError(400, 'file_invalid');
+        return buf.toString('utf8');
+      })();
+      work.catch(() => {});
+      try {
+        text = await Promise.race([work, new Promise((_, rej) => setTimeout(() => rej(new ApiError(504, 'timeout')), 15000).unref())]);
+      } catch (e) { if (e instanceof ApiError) throw e; throw new ApiError(400, 'file_invalid'); }
+      text = String(text || '').replace(/\r\n?/g, '\n').replace(/\n{3,}/g, '\n\n').trim().slice(0, 100000);
+      if (!text) throw new ApiError(422, 'no_text');
+      return { body: { text } };
+    },
+
     async importData(req, body) {
       need(currentUser(req));
       const v = scoring.validateImport(body);
@@ -227,7 +263,7 @@ function createApi(db, opts) {
     ['POST', /^\/api\/register$/, 'register'], ['POST', /^\/api\/login$/, 'login'], ['POST', /^\/api\/logout$/, 'logout'],
     ['GET', /^\/api\/me$/, 'me'], ['GET', /^\/api\/students$/, 'students'], ['GET', /^\/api\/students\/(\d+)$/, 'student', ['id']],
     ['PUT', /^\/api\/students\/(\d+)$/, 'updateStudent', ['id']], ['GET', /^\/api\/listings$/, 'listings'], ['POST', /^\/api\/listings$/, 'createListing'],
-    ['POST', /^\/api\/import$/, 'importData'], ['POST', /^\/api\/reset$/, 'reset']
+    ['POST', /^\/api\/import$/, 'importData'], ['POST', /^\/api\/cv\/extract$/, 'cvExtract'], ['POST', /^\/api\/reset$/, 'reset']
   ];
 
   // Find the handler for a request: {fn, params} or null

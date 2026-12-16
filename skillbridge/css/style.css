@@ -233,3 +233,14 @@ img, svg { max-inline-size: 100%; }
   *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
 }
 .card, .job { min-inline-size: 0; }
+
+/* CV onboarding and profile strength */
+.dropzone { display: grid; justify-items: center; gap: var(--s-2); text-align: center; padding: var(--s-6) var(--s-4); border: 2px dashed var(--border-strong, var(--border)); border-radius: var(--radius); background: var(--surface); transition: border-color var(--dur-2) var(--ease), background var(--dur-2) var(--ease); }
+.dropzone.over { border-color: var(--brand); background: var(--brand-soft); }
+.dropzone.busy { opacity: .7; }
+.dropzone-icon { color: var(--brand); }
+.textarea { min-block-size: 160px; resize: vertical; font: inherit; line-height: 1.5; }
+.strength { display: grid; gap: var(--s-1); }
+.strength-top { display: flex; flex-wrap: wrap; gap: var(--s-2); align-items: baseline; }
+.strength .bar { margin-block: var(--s-1); }
+.strength p { margin: 0; }

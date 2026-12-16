@@ -19,6 +19,10 @@ async function logout(p) { await p.click('#logout'); await p.waitForSelector('.h
 async function goTab(p, k, sel) { await p.click('#tab-' + k); await p.waitForSelector(sel || 'main h2'); }
 async function switchTo(p, name) { await p.selectOption('#student-switch', { label: name }); }
 async function register(p, role, o) {
+  await registerRaw(p, role, o);
+  if (role === 'student') { await p.waitForSelector('#cv-skip'); await p.click('#cv-skip'); }   // new students land on the CV page first
+}
+async function registerRaw(p, role, o) {
   await p.goto(p.base + '/#/register'); await p.click('#role-' + role);
   await p.fill('#au-name', o.name); if (role === 'student') await p.fill('#au-major', o.major);
   await p.fill('#au-email', o.email); await p.fill('#au-password', o.password || 'longenough1'); await p.click('#register-submit');
@@ -92,7 +96,7 @@ test('Auth: register errors', 'empty form, bad email, short password and duplica
   await p.fill('#au-name', 'A B'); await p.fill('#au-major', 'M'); await p.fill('#au-email', 'not-an-email'); await p.fill('#au-password', 'short'); await p.click('#register-submit');
   e = await p.$$eval('.errors li', l => l.map(x => x.textContent)); ok(e.some(x => x.includes('valid email')) && e.some(x => x.includes('8 characters')), e.join('|'));
   await p.fill('#au-email', 'aisha@demo.om'); await p.fill('#au-password', 'longenough1'); await p.click('#register-submit');
-  await p.waitForSelector('.errors'); ok((await p.textContent('.errors')).includes('already registered'));
+  await p.waitForFunction(() => /already registered/.test((document.querySelector('.errors') || {}).textContent || ''));
   eq(new URL(p.url()).hash, '#/register');
 });
 test('Auth: login errors, logout', 'wrong password stays on login with an error; correct login works; logout returns to landing and kills the session', async p => {
@@ -425,7 +429,7 @@ test('Crawler EN+AR', 'click every button and tab on every screen in EN and AR: 
     await demoStudent(p);
     for (const k of ['matches', 'profile', 'whatif', 'top3']) {
       await goTab(p, k, 'main h2'); const n = await p.locator('main button').count();
-      for (let i = 0; i < n; i++) { const b = p.locator('main button').nth(i); if ((await b.count()) && await b.isVisible() && await b.isEnabled()) await b.click(); while (await p.locator('.dialog').count()) await p.keyboard.press('Escape'); }
+      for (let i = 0; i < n; i++) { const b = p.locator('main button').nth(i); if ((await b.count()) && await b.isVisible() && await b.isEnabled() && (await b.getAttribute('id')) !== 'cv-import') await b.click({ timeout: 4000 }).catch(async e => { if (!(await b.count())) return; throw new Error('click failed on ' + k + ' #' + i + ': ' + (await b.evaluate(x => x.outerHTML.slice(0, 120)).catch(() => '?'))); }); while (await p.locator('.dialog').count()) await p.keyboard.press('Escape'); }
       ok(await p.locator('main').isVisible());
     }
     await p.click('header button:has(svg) >> nth=-2'); const nb = await p.locator('.dialog button').count();
@@ -433,7 +437,7 @@ test('Crawler EN+AR', 'click every button and tab on every screen in EN and AR: 
     while (await p.locator('.dialog').count()) await p.keyboard.press('Escape');
     for (const o of await p.$$eval('#student-switch option', e => e.map(x => x.value))) await p.selectOption('#student-switch', o);
     await logout(p); await demoEmployer(p);
-    const n2 = await p.locator('main button').count(); for (let i = 0; i < n2; i++) { const b = p.locator('main button').nth(i); if ((await b.count()) && await b.isVisible() && await b.isEnabled()) await b.click(); }
+    const n2 = await p.locator('main button').count(); for (let i = 0; i < n2; i++) { const b = p.locator('main button').nth(i); if ((await b.count()) && await b.isVisible() && await b.isEnabled() && (await b.getAttribute('id')) !== 'cv-import') await b.click(); }
     await logout(p);
   }
 });
@@ -482,6 +486,99 @@ test('Screenshots', 'screenshots of every page and key state, EN and AR, 1280 an
     await logout(q); await q.goto(q.base + '/#/login'); await q.click('#demo-employer'); await q.waitForSelector('.card input[list="dl-sectors"]'); await shot('employer', true);
     await addListing(q, { ar: lang === 'ar', title: 'Reef Guide', sector: 'Tourism', location: 'Salalah', oman: true, skills: [['English', 'Essential', 'Intermediate'], ['Hospitality', 'Desirable', 'Beginner']] }); await q.waitForSelector('.scored'); await shot('employer-scored', true);
   }
+});
+
+// ---------- CV onboarding ----------
+const { makePdf, makeDocx } = require('../helpers/files.js');
+const CV_TEXT = 'Salim Al Busaidi\nBachelor of Science in Business Administration, Sultan Qaboos University\nSkills: Python, MS Excel, js, customer support, Welding';
+const rows = p => p.$$eval('#cv-rows .skill-row', els => els.map(e => ({ name: e.querySelector('.skill-name').textContent, level: e.querySelector('select').value })));
+const profileSkills = p => p.$$eval('.skill-list .skill-row', els => els.map(e => ({ name: e.querySelector('.skill-name').textContent, level: e.querySelector('select').value })));
+test('CV: PDF upload', 'register -> onboarding -> upload a real PDF -> review form -> edit name/major/levels, remove, add -> Confirm -> profile and Matches % equal the reference; CV text is gone', async p => {
+  await registerRaw(p, 'student', { name: 'Temp Name', major: 'Temp', email: 'cvpdf@test.om' });
+  await p.waitForSelector('#cv-file', { state: 'attached' }); eq(await p.evaluate(() => location.hash), '#/student/onboarding');
+  ok(!(await p.locator('.tabs').count()), 'no tab bar on the onboarding page');
+  let sawRequest = null; p.on('request', r => { if (r.url().includes('/api/cv/extract')) sawRequest = r; });
+  await p.setInputFiles('#cv-file', { name: 'cv.pdf', mimeType: 'application/pdf', buffer: makePdf(CV_TEXT) });
+  await p.waitForSelector('#cv-confirm'); ok(sawRequest, 'pdf went through the local server');
+  ok((await p.textContent('h2')).includes('Is it right')); eq(await p.inputValue('#cv-name'), 'Salim Al Busaidi', 'suggested from the first line'); eq(await p.inputValue('#cv-major'), 'Business Administration');
+  eq((await rows(p)).map(r => r.name).sort(), ['JavaScript', 'Customer Service', 'Excel', 'Python', 'Welding'].sort());
+  eq((await rows(p)).every(r => r.level === 'Beginner'), true, 'default level Beginner');
+  ok(!(await profileApi(p)).skills.length, 'nothing saved before Confirm');
+  await p.fill('#cv-name', 'Salim Al Busaidi Jr'); await p.fill('#cv-major', 'Business Admin');
+  await p.locator('#cv-rows .skill-row', { hasText: 'Python' }).locator('select').selectOption('Intermediate');
+  await p.locator('#cv-rows .skill-row', { hasText: 'Excel' }).locator('select').selectOption('Advanced');
+  await p.locator('#cv-rows .skill-row', { hasText: 'Welding' }).locator('button').click();
+  await p.locator('#cv-rows .skill-row', { hasText: 'Customer Service' }).locator('button').click();
+  await p.fill('#cv-skill', 'SQL'); await p.click('#cv-add');
+  eq((await rows(p)).map(r => r.name).sort(), ['Excel', 'JavaScript', 'Python', 'SQL']);
+  ok(!(await profileApi(p)).skills.length, 'still nothing saved before Confirm');
+  await p.click('#cv-confirm'); await p.waitForSelector('#pf-skill');
+  eq(await p.evaluate(() => location.hash), '#/student/profile'); ok((await toasts(p)).some(t => t.includes('saved from your CV')));
+  eq((await profileSkills(p)).map(r => r.name + ':' + r.level).sort(), ['Excel:Advanced', 'JavaScript:Beginner', 'Python:Intermediate', 'SQL:Beginner']);
+  eq(await p.inputValue('#pf-name'), 'Salim Al Busaidi Jr'); eq(await p.inputValue('#pf-major'), 'Business Admin');
+  const st = await profileApi(p), ls = (await api(p, '/api/listings')).listings;
+  eq(st.skills.length, 4);
+  await goTab(p, 'matches', '.job'); const shown = await cards(p);
+  for (const l of ls) eq(shown.find(x => x.id === l.id).pct, refPct(l, st) + '%', l.title);
+  ok(refPct(ls.find(l => l.title === 'Junior Data Analyst'), st) > 0);
+  // the CV text and file are not kept anywhere in the page or the database
+  await goTab(p, 'profile', '#cv-import'); await p.click('#cv-import'); await p.waitForSelector('#cv-text'); eq(await p.inputValue('#cv-text'), '', 'textarea is empty after saving');
+  ok(!(await p.content()).includes('Welding'), 'cv text not in the page');
+  const stored = await p.evaluate(() => JSON.stringify([localStorage, sessionStorage]));
+  ok(!stored.includes('Busaidi') && !stored.includes('Welding'), 'nothing in browser storage');
+});
+async function profileApi(p) { const me = await api(p, '/api/me'); return (await api(p, '/api/students/' + me.user.studentId)).student; }
+test('CV: DOCX upload and pasted text', 'a real DOCX is read; the name and major lines are suggested; pasted text works; nothing-found message lets the student add skills by hand', async p => {
+  await registerRaw(p, 'student', { name: 'Temp Name', major: 'Temp', email: 'cvdocx@test.om' });
+  await p.waitForSelector('#cv-file', { state: 'attached' });
+  await p.setInputFiles('#cv-file', { name: 'cv.docx', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', buffer: await makeDocx(CV_TEXT) });
+  await p.waitForSelector('#cv-confirm'); eq(await p.inputValue('#cv-name'), 'Salim Al Busaidi'); eq(await p.inputValue('#cv-major'), 'Business Administration');
+  eq((await rows(p)).length, 5);
+  await p.click('#cv-back'); await p.waitForSelector('#cv-text'); eq(await p.inputValue('#cv-text'), '', 'text is not kept when going back');
+  await p.fill('#cv-text', 'I enjoy hiking and football'); await p.click('#cv-find'); await p.waitForSelector('#cv-none');
+  ok((await p.textContent('#cv-none')).includes('did not find any skills'));
+  await p.fill('#cv-skill', 'Hiking Guide'); await p.click('#cv-add'); eq((await rows(p)).map(r => r.name), ['Hiking Guide']);
+  await p.click('#cv-confirm'); await p.waitForSelector('#pf-skill'); eq((await profileSkills(p)).map(r => r.name), ['Hiking Guide']);
+  // the strength bar: 1 of 5 = 20%, display only
+  eq((await p.textContent('#strength')).includes('1 of 5 skills'), true); eq((await p.getAttribute('#strength [role=progressbar]', 'aria-valuenow')), '20');
+});
+test('CV: txt, bad files and empty input', 'txt is read in the browser; wrong type, fake pdf, empty input and a scanned pdf show clear messages; Skip goes to Matches and saves nothing', async p => {
+  await registerRaw(p, 'student', { name: 'Skip Sam', major: 'Art', email: 'cvtxt@test.om' });
+  await p.waitForSelector('#cv-file', { state: 'attached' });
+  const seen = []; p.on('request', r => { if (r.url().includes('/api/cv/')) seen.push(r.url()); });
+  await p.setInputFiles('#cv-file', { name: 'cv.txt', mimeType: 'text/plain', buffer: Buffer.from('Python and SQL') }); await p.waitForSelector('#cv-confirm'); eq(seen.length, 0, 'txt never touches the server');
+  await p.click('#cv-back');
+  await p.setInputFiles('#cv-file', { name: 'cv.exe', mimeType: 'application/octet-stream', buffer: Buffer.from('MZ') }); await p.waitForSelector('.errors'); ok((await p.textContent('.errors')).includes('Only .pdf, .docx and .txt'));
+  await p.setInputFiles('#cv-file', { name: 'fake.pdf', mimeType: 'application/pdf', buffer: Buffer.from('not a pdf') }); await p.waitForFunction(() => /could not be read/.test(document.querySelector('.errors') ? document.querySelector('.errors').textContent : ''));
+  await p.setInputFiles('#cv-file', { name: 'scan.pdf', mimeType: 'application/pdf', buffer: makePdf('') }); await p.waitForFunction(() => /No readable text/.test(document.querySelector('.errors') ? document.querySelector('.errors').textContent : ''));
+  await p.setInputFiles('#cv-file', { name: 'big.txt', mimeType: 'text/plain', buffer: Buffer.alloc(2 * 1024 * 1024 + 5, 97) }); await p.waitForFunction(() => /too large/.test(document.querySelector('.errors').textContent));
+  await p.fill('#cv-text', '   '); await p.click('#cv-find'); await p.waitForFunction(() => /Choose a file or paste/.test(document.querySelector('.errors').textContent));
+  await p.click('#cv-skip'); await p.waitForSelector('.job'); eq(await p.evaluate(() => location.hash), '#/student/matches');
+  eq((await profileApi(p)).skills.length, 0, 'skip saves nothing'); ok((await cards(p)).every(c => c.pct === '0%'));
+  // existing demo student can use Import from CV from the Profile tab and keeps old skills
+  await logout(p); await demoStudent(p); await goTab(p, 'profile', '#pf-skill'); await p.click('#cv-import'); await p.waitForSelector('#cv-text');
+  await p.fill('#cv-text', 'Power BI and Cybersecurity'); await p.click('#cv-find'); await p.waitForSelector('#cv-confirm'); await p.click('#cv-confirm'); await p.waitForSelector('#pf-skill');
+  eq((await profileSkills(p)).length, 9, '7 old skills + 2 new, none lost');
+});
+test('CV: Arabic', 'onboarding and review in Arabic with RTL, Arabic labels, strength bar, no hard-coded English', async p => {
+  await p.goto(p.base + '/#/register'); await toggleLang(p);
+  await p.click('#role-student'); await p.fill('#au-name', 'سالم'); await p.fill('#au-major', 'المالية'); await p.fill('#au-email', 'cvar@test.om'); await p.fill('#au-password', 'longenough1'); await p.click('#register-submit');
+  await p.waitForSelector('#cv-text'); eq(await p.evaluate(() => [document.documentElement.dir, location.hash]), ['rtl', '#/student/onboarding']);
+  const main = await p.textContent('main'); ok(main.includes('ابنِ ملفك الشخصي من سيرتك الذاتية') && main.includes('تخطَّ الآن') && main.includes('اختر ملفًا'), main.slice(0, 200));
+  await p.fill('#cv-text', 'Excel and Python'); await p.click('#cv-find'); await p.waitForSelector('#cv-confirm');
+  ok((await p.textContent('h2')).includes('هل هو صحيح')); eq((await rows(p)).map(r => r.name).sort(), ['إكسل', 'بايثون'].sort());
+  await p.click('#cv-confirm'); await p.waitForSelector('#pf-skill'); ok((await toasts(p)).some(t => t.includes('تم حفظ ملفك')));
+  const m2 = await p.textContent('#strength'); ok(m2.includes('قوة الملف الشخصي') && m2.includes('2 من 5 مهارات') && m2.includes('40%'), m2);
+  await p.click('#cv-import'); await p.waitForSelector('#cv-text'); await p.click('#cv-find'); await p.waitForFunction(() => /اختر ملفًا أو الصق/.test(document.querySelector('.errors').textContent));
+  eq(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+});
+test('CV: guards and strength', 'anonymous and employer cannot open onboarding; strength bar caps at 100% and does not change any score', async p => {
+  await p.goto(p.base + '/#/student/onboarding'); await p.waitForSelector('#login-submit');
+  await demoEmployer(p); await p.goto(p.base + '/#/student/onboarding'); await p.waitForSelector('.card input[list="dl-sectors"]');
+  await logout(p); await demoStudent(p); const before = await cards(p);
+  await goTab(p, 'profile', '#strength'); eq(await p.getAttribute('#strength [role=progressbar]', 'aria-valuenow'), '100'); ok((await p.textContent('#strength')).includes('7 of 5 skills'));
+  await switchTo(p, 'Khalid Al Harthi'); ok((await p.textContent('#strength')).includes('6 of 5')); ok(await p.isDisabled('#cv-import'), 'import is off in read-only view');
+  await p.click('#tab-matches'); await p.waitForSelector('.job'); await switchTo(p, 'Aisha Al Balushi'); await p.waitForSelector('.job'); eq(await cards(p), before, 'scores unchanged');
 });
 
 run(tests).then(({ results, fail }) => {

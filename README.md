@@ -3,10 +3,11 @@
 Prompt Spark 2026, Challenge B. Students and employers sign in; students see exact weighted matches to jobs and internships in Oman, skill gaps, the Top 3 skills to learn (with free courses) and a "what if I learn X" preview. Employers add listings that are scored for every student at once.
 Vision 2040: SkillBridge Oman links education to labour-market needs with transparent scoring, so Omani youth know exactly what to learn for real jobs.
 
-## Run (one command)
-Needs Node.js 22.5 or newer (tested on 24). No packages to install.
+## Run
+Needs Node.js 22.5 or newer (tested on 24). The first time, install the two small packages that read PDF and Word files (`pdf-parse`, `mammoth`):
 ```
 cd skillbridge
+npm install
 node server.js          # then open http://127.0.0.1:3000
 ```
 On Windows you can double-click `skillbridge/start.bat`. The database `data/skillbridge.db` is created and filled with demo data on first start. Reset it with `node server.js --reset`. Set `PORT` to use another port.
@@ -19,11 +20,15 @@ On Windows you can double-click `skillbridge/start.bat`. The database `data/skil
 
 The login page also has one-click "Demo student" and "Demo employer" buttons. Signed-in students see a "Switch student" list (labelled Demo mode, no password) to view the other students; other students' profiles are view-only.
 
+## CV step (new students)
+After a student registers, the app opens `#/student/onboarding`: upload a CV (.pdf, .docx or .txt, up to 2 MB) or paste its text, or press Skip. The app looks for known skills (whole words only, plus a few synonyms such as "MS Excel" = Excel), suggests a name and major, and shows "Here is what we found. Is it right?". The student edits names, levels and skills, and nothing is saved until Confirm. Matching is plain word search in the browser: no AI, no network calls to other sites. PDF and Word files are read in memory by the local server (`POST /api/cv/extract`, students only) and the text goes straight back; the file and the CV text are never stored or written to disk. The Profile tab has an "Import from CV" button and a "Profile strength" bar (skills out of 5, display only).
+
 ## Files (skillbridge/)
-- `server.js`, `server/db.js`, `server/api.js`: static server, SQLite database, JSON API (register, login, logout, me, students, profile, listings). Parameterised SQL only; passwords hashed with salted scrypt; session cookie is HttpOnly and SameSite=Lax; roles checked on the server.
+- `server.js`, `server/db.js`, `server/api.js`: static server, SQLite database, JSON API (register, login, logout, me, students, profile, listings, CV text extraction). Parameterised SQL only; passwords hashed with salted scrypt; session cookie is HttpOnly and SameSite=Lax; roles checked on the server.
 - `index.html`, `css/tokens.css`, `css/style.css`: page, design tokens, styles (logical properties for RTL).
 - `js/scoring.js`: ALL the match math (pure functions). Unchanged logic since Phase 1.
 - `js/data.js`, `js/courses.js`, `js/store.js`, `js/i18n.js`: seed data, verified courses, helpers, English/Arabic text.
+- `js/cv.js`, `js/cvpage.js`: skill, name and major finding (pure functions) and the CV screen.
 - `js/api.js`, `js/icons.js`, `js/ui.js`, `js/pages.js`, `js/app.js`: client calls, inline SVG, screens, public pages, router and state. Text only, never innerHTML.
 - `tests/`: Node tests; `tests/e2e/`: browser tests (the only place with dependencies).
 
@@ -42,11 +47,15 @@ node tests/scoring.test.js
 node tests/store.test.js
 node tests/i18n.test.js
 node tests/courses.test.js
+node tests/cv.test.js
 node tests/reference.test.js     # 2000 random cases against a separate exact implementation
 node --test tests/api.test.js    # server and database tests
 cd tests/e2e && npm install && npx playwright install chromium && node app.spec.js
 ```
 Each prints PASS/FAIL and exits non-zero on failure. Browser screenshots go to `tests/e2e/shots/`; results to `tests/e2e/results.json`.
 
+## Reset the data
+`cd skillbridge && node server.js --reset` puts the database back to the demo data (3 students, 7 listings, demo employer).
+
 ## Making a zip to hand in
-Zip the project folder but leave out `skillbridge/tests/e2e/node_modules`, `skillbridge/tests/e2e/shots`, `skillbridge/data` and `.git`. Everything else is small and needs no install.
+Zip the project folder but leave out `skillbridge/node_modules`, `skillbridge/tests/e2e/node_modules`, `skillbridge/tests/e2e/shots`, `skillbridge/data` and `.git`. The person who opens the zip runs `npm install` once inside `skillbridge`.
