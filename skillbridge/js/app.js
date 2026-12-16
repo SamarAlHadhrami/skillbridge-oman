@@ -324,6 +324,7 @@
           el('select', { class: 'select', id: 'student-switch', 'aria-label': t('header.switch'), onchange: function (e) { S.viewId = e.target.value; ui.changes = []; ui.errors = {}; render(); } },
             S.students.map(function (s) { return el('option', { value: s.id, selected: s.id === S.viewId }, s.name); }))]));
       } else items.push(el('span', { class: 'who' }, S.me.company || S.me.name));
+      items.push(el('span', { class: 'avatar', 'aria-hidden': 'true', title: S.me.name }, (Array.from(String(S.me.name || '?').trim())[0] || '?').toUpperCase()));
       items.push(langBtn());
       items.push(el('button', { class: 'btn btn-outline btn-sm', type: 'button', onclick: openData }, [ic('data', 16), t('header.data')]));
       items.push(el('button', { class: 'btn btn-outline btn-sm', type: 'button', id: 'logout', onclick: act.logout }, [ic('logout', 16), t('nav.logout')]));
