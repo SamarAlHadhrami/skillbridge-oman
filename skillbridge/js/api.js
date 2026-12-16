@@ -29,6 +29,13 @@ var SB = (typeof window !== 'undefined') ? (window.SB = window.SB || {}) : {};
     listings: function () { return call('GET', '/api/listings'); },
     createListing: function (b) { return call('POST', '/api/listings', b); },
     cvExtract: function (b) { return call('POST', '/api/cv/extract', b); },
+    applyTo: function (id) { return call('POST', '/api/listings/' + encodeURIComponent(id) + '/apply', {}); },
+    myApplications: function () { return call('GET', '/api/applications'); },
+    employerJobs: function () { return call('GET', '/api/employer/jobs'); },
+    employerApplicants: function (id) { return call('GET', '/api/employer/jobs/' + encodeURIComponent(id) + '/applicants'); },
+    employerShortlisted: function () { return call('GET', '/api/employer/shortlisted'); },
+    shortlist: function (appId) { return call('POST', '/api/employer/applications/' + encodeURIComponent(appId) + '/shortlist', {}); },
+    accept: function (appId) { return call('POST', '/api/employer/applications/' + encodeURIComponent(appId) + '/accept', {}); },
     importData: function (b) { return call('POST', '/api/import', b); },
     reset: function () { return call('POST', '/api/reset', {}); }
   };

@@ -32,7 +32,12 @@
     if (!parts.length) return { name: 'landing' };
     if (parts[0] === 'login' && parts.length === 1) return { name: 'login' };
     if (parts[0] === 'register' && parts.length === 1) return { name: 'register' };
-    if (parts[0] === 'employer' && parts.length === 1) return { name: 'employer' };
+    if (parts[0] === 'employer') {
+      if (parts.length === 1) return { name: 'employer', view: 'post' };
+      if (parts.length === 2 && ['jobs', 'shortlisted', 'closed'].indexOf(parts[1]) >= 0) return { name: 'employer', view: parts[1] };
+      if (parts.length === 3 && parts[1] === 'jobs' && /^\d+$/.test(parts[2])) return { name: 'employer', view: 'job', id: parts[2] };
+      return { name: 'notfound' };
+    }
     if (parts[0] === 'student' && parts.length <= 2 && (parts.length === 1 || parts[1] === 'onboarding' || STUDENT_TABS.indexOf(parts[1]) >= 0)) return { name: 'student', tab: parts[1] || 'matches' };
     return { name: 'notfound' };
   }
@@ -41,14 +46,29 @@
 
   // Fetch students and listings (all roles need both)
   function loadData() {
-    return Promise.all([SB.api.students(), SB.api.listings()]).then(function (r) {
-      if (r[0].ok && r[1].ok) {
+    var student = S.me && S.me.role === 'student';
+    return Promise.all([SB.api.students(), SB.api.listings(), student ? SB.api.myApplications() : Promise.resolve({ ok: true, data: { applications: [] } })]).then(function (r) {
+      if (r[0].ok && r[1].ok && r[2].ok) {
+        S.apps = {}; r[2].data.applications.forEach(function (a) { S.apps[a.jobId] = a.status; });
         S.students = r[0].data.students; S.listings = r[1].data.listings; S.loaded = true;
         if (S.me && S.me.studentId && (!S.viewId || !byId(S.students, S.viewId))) S.viewId = S.me.studentId;
       }
-      return r[0].ok && r[1].ok;
+      return r[0].ok && r[1].ok && r[2].ok;
     });
   }
+
+  // Employer screens other than "Post a job" need their own data from the server
+  function loadView(rt) {
+    if (rt.name !== 'employer' || rt.view === 'post') return Promise.resolve();
+    var key = rt.view + ':' + (rt.id || '');
+    var call = rt.view === 'job' ? SB.api.employerApplicants(rt.id) : rt.view === 'shortlisted' ? SB.api.employerShortlisted() : SB.api.employerJobs();
+    return call.then(function (r) {
+      if (!r.ok) { if (r.status === 404 && rt.view === 'job') { go('#/employer/jobs'); } return; }
+      S.ev = Object.assign({ key: key }, r.data);
+      if (rt.view === 'jobs' || rt.view === 'closed') S.ev.jobs = r.data.jobs;
+    });
+  }
+  function refreshView() { return loadView(parseRoute()).then(render); }
 
   // Route handler: guards, data loading, render
   function route() {
@@ -62,10 +82,10 @@
       if (rt.name === 'employer' && S.me.role !== 'employer') return go('#/student/matches');
       if (rt.name === 'student') ui.tab = rt.tab;
       if (rt.name === 'student' || rt.name === 'employer') {
-        if (!S.loaded) { S.loading = true; render(); return loadData().then(function () { S.loading = false; render(); }); }
+        if (!S.loaded) { S.loading = true; render(); return loadData().then(function () { S.loading = false; return loadView(rt).then(render); }); }
         render();
-        return loadData().then(function () {
-          var again = JSON.stringify([S.students, S.listings]);
+        return Promise.all([loadData(), loadView(rt)]).then(function () {
+          var again = JSON.stringify([S.students, S.listings, S.ev && S.ev.key]);
           if (again !== route.snapshot) render();
         });
       }
@@ -147,9 +167,30 @@
         else { cv.errors = ui.errors.profile; ui.errors.profile = null; render(); }
       });
     },
+    // ---- hiring flow ----
+    applyTo: function (jobId) {
+      return SB.api.applyTo(jobId).then(function (r) {
+        if (r.ok) { S.apps[jobId] = 'applied'; render(); SB.ui.toast(t('apply.toast')); return; }
+        if (r.status === 409) { S.apps[jobId] = S.apps[jobId] || 'applied'; render(); }
+        else if (r.status === 404) { S.listings = S.listings.filter(function (l) { return l.id !== jobId; }); render(); }
+        SB.ui.toast(t('err.' + (r.status === 404 ? 'job_closed' : (r.errors[0] || {}).code || 'server_error')), 'error');
+      });
+    },
+    shortlist: function (appId) {
+      return SB.api.shortlist(appId).then(function (r) {
+        if (!r.ok) { SB.ui.toast(t('err.' + ((r.errors[0] || {}).code || 'server_error')), 'error'); return refreshView(); }
+        SB.ui.toast(t('toast.shortlisted')); return refreshView();
+      });
+    },
+    accept: function (appId, name) {
+      return SB.api.accept(appId).then(function (r) {
+        if (!r.ok) { SB.ui.toast(t('err.' + ((r.errors[0] || {}).code || 'server_error')), 'error'); return refreshView(); }
+        SB.ui.toast(t('short.toast', { name: name })); return loadData().then(refreshView);
+      });
+    },
     logout: function () {
       return SB.api.logout().then(function () {
-        S.me = null; S.loaded = false; S.students = []; S.listings = []; S.viewId = null; ui.changes = []; ui.lastScored = null; ui.employer = freshEmployer(); ui.cv = freshCv();
+        S.me = null; S.loaded = false; S.students = []; S.listings = []; S.apps = {}; S.ev = null; S.viewId = null; ui.changes = []; ui.lastScored = null; ui.employer = freshEmployer(); ui.cv = freshCv();
         go('#/'); SB.ui.toast(t('toast.loggedOut'));
       });
     },
@@ -294,12 +335,12 @@
     return el('header', { class: 'header' }, el('div', { class: 'wrap header-row' }, [brand, tools]));
   }
 
-  // Student tabs (top underline bar on desktop, bottom bar on phones); the indicator slides
-  function tabs() {
+  // Tab bar (top underline bar on desktop, bottom bar on phones); the indicator slides
+  function tabs(spec) {
     var ind = el('span', { class: 'tab-ind', 'aria-hidden': 'true' });
-    var bar = el('nav', { class: 'tabs', 'aria-label': t('tabs.label') }, el('div', { class: 'wrap tabs-inner', role: 'tablist' }, [
-      STUDENT_TABS.map(function (k) {
-        return el('a', { class: 'tab', role: 'tab', id: 'tab-' + k, href: '#/student/' + k, 'aria-selected': String(k === ui.tab) }, [ic(TAB_ICON[k], 20), el('span', null, t('tab.' + k))]);
+    var bar = el('nav', { class: 'tabs', 'aria-label': spec.label }, el('div', { class: 'wrap tabs-inner', role: 'tablist' }, [
+      spec.items.map(function (it) {
+        return el('a', { class: 'tab', role: 'tab', id: it.id, href: it.href, 'aria-selected': String(it.k === spec.active) }, [ic(it.icon, 20), el('span', null, it.text)]);
       }), ind]));
     function place(animate) {
       var cur = bar.querySelector('[aria-selected="true"]'), inner = bar.querySelector('.tabs-inner');
@@ -326,10 +367,10 @@
   function render() {
     SB.i18n.setLang(lang);
     var rt = parseRoute(), root = document.getElementById('root'), keepScroll = window.scrollY;
-    var key = rt.name + ':' + (rt.tab || '') + ':' + lang;
+    var key = rt.name + ':' + (rt.tab || rt.view || '') + ':' + (rt.id || '') + ':' + lang;
     var changed = key !== lastRouteKey; lastRouteKey = key;
-    var ctx = { S: S, state: { students: S.students, listings: S.listings }, student: viewedStudent(), ui: ui, act: act, readOnly: isReadOnly() };
-    route.snapshot = JSON.stringify([S.students, S.listings]);
+    var ctx = { rt: rt, S: S, state: { students: S.students, listings: S.listings }, student: viewedStudent(), ui: ui, act: act, readOnly: isReadOnly() };
+    route.snapshot = JSON.stringify([S.students, S.listings, S.ev && S.ev.key]);
     while (root.firstChild) root.removeChild(root.firstChild);
     var content;
     if ((rt.name === 'student' || rt.name === 'employer') && (S.loading || !S.loaded)) content = el('div', { class: 'wrap' }, SB.ui.skeleton(4));
@@ -341,8 +382,10 @@
     else content = SB.pages.notFound(ctx);
     root.appendChild(el('a', { class: 'skip', href: '#main', onclick: function (e) { e.preventDefault(); var m = document.getElementById('main'); if (m) m.focus(); } }, t('nav.skip')));
     root.appendChild(header(rt));
-    var withTabs = rt.name === 'student' && rt.tab !== 'onboarding';
-    if (withTabs && S.me) root.appendChild(tabs());
+    var withTabs = (rt.name === 'student' && rt.tab !== 'onboarding') || rt.name === 'employer';
+    if (withTabs && S.me) root.appendChild(rt.name === 'employer'
+      ? tabs({ label: t('emp.menu'), active: SB.employerPages.menuKey(rt), items: SB.employerPages.menuItems() })
+      : tabs({ label: t('tabs.label'), active: ui.tab, items: STUDENT_TABS.map(function (k) { return { k: k, id: 'tab-' + k, href: '#/student/' + k, icon: TAB_ICON[k], text: t('tab.' + k) }; }) }));
     root.appendChild(el('main', { id: 'main', tabindex: '-1', class: 'main' + (changed ? ' page-enter' : '') + (withTabs ? ' has-tabs' : '') }, content));
     document.title = t('app.title') + (rt.name === 'student' ? ' - ' + t('tab.' + rt.tab) : '');
     if (changed) window.scrollTo(0, 0); else window.scrollTo(0, keepScroll);

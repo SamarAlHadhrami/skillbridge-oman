@@ -265,3 +265,98 @@ test('cv extract: stores nothing (no rows, no files written)', async () => {
   await s.close();
   assert.ok(!fs.readFileSync(s.dbFile).includes(marker), 'text not in the database file');
 });
+
+// ---- hiring flow: apply, shortlist, accept ----
+async function login(s, email) { const c = s.client(); const r = await c('POST', '/api/login', { email, password: 'demo1234' }); assert.equal(r.status, 200); return c; }
+async function otherEmployer(s) { const c = s.client(); const r = await c('POST', '/api/register', { role: 'employer', email: 'other@firm.om', password: 'longenough1', name: 'Other Firm' }); assert.equal(r.status, 201); return c; }
+const jobIdOf = async (c, title) => (await c('GET', '/api/listings')).json.listings.find(l => l.title === title).id;
+
+test('hiring: seed has applications and every seeded listing belongs to the demo employer', async () => {
+  const s = await start(); const e = await login(s, 'employer@demo.om');
+  const jobs = (await e('GET', '/api/employer/jobs')).json.jobs;
+  assert.equal(jobs.length, 7); assert.ok(jobs.every(j => j.listing.status === 'open'));
+  const counts = Object.fromEntries(jobs.map(j => [j.listing.title, j.applicants]));
+  assert.deepEqual([counts['Junior Data Analyst'], counts['Software Developer Intern'], counts['Logistics Coordinator'], counts['Junior Accountant']], [3, 2, 2, 0]);
+  assert.equal(s.server.db.prepare('SELECT COUNT(*) n FROM listings WHERE employer_id IS NULL').get().n, 0);
+  await s.close();
+});
+
+test('hiring: a student applies once only; the status is returned; roles are guarded', async () => {
+  const s = await start(); const c = await login(s, 'aisha@demo.om');
+  const id = await jobIdOf(c, 'Junior Accountant');
+  assert.equal((await s.client()('POST', '/api/listings/' + id + '/apply', {})).status, 401);
+  assert.equal((await (await login(s, 'employer@demo.om'))('POST', '/api/listings/' + id + '/apply', {})).status, 403);
+  let r = await c('POST', '/api/listings/' + id + '/apply', {}); assert.equal(r.status, 201); assert.equal(r.json.application.status, 'applied');
+  r = await c('POST', '/api/listings/' + id + '/apply', {}); assert.equal(r.status, 409); assert.equal(r.json.error.code, 'already_applied');
+  assert.equal(s.server.db.prepare('SELECT COUNT(*) n FROM applications WHERE job_id = ?').get(Number(id)).n, 1);
+  assert.equal((await c('POST', '/api/listings/9999/apply', {})).status, 404);
+  const mine = (await c('GET', '/api/applications')).json.applications; assert.ok(mine.some(a => a.jobId === id && a.status === 'applied'));
+  await s.close();
+});
+
+test('hiring: students cannot call employer routes', async () => {
+  const s = await start(); const c = await login(s, 'aisha@demo.om');
+  for (const [m, u] of [['GET', '/api/employer/jobs'], ['GET', '/api/employer/jobs/1/applicants'], ['GET', '/api/employer/shortlisted'], ['POST', '/api/employer/applications/1/shortlist'], ['POST', '/api/employer/applications/1/accept']]) {
+    assert.equal((await c(m, u, m === 'POST' ? {} : undefined)).status, 403, m + ' ' + u);
+    assert.equal((await s.client()(m, u, m === 'POST' ? {} : undefined)).status, 401, 'anonymous ' + u);
+  }
+  assert.equal((await c('GET', '/api/applications')).status, 200);
+  await s.close();
+});
+
+test('hiring: shortlist, accept closes the job and rejects the others, no reopening, closed jobs are hidden', async () => {
+  const s = await start(); const e = await login(s, 'employer@demo.om'); const st = await login(s, 'aisha@demo.om');
+  const id = await jobIdOf(e, 'Junior Data Analyst');
+  const apps = (await e('GET', '/api/employer/jobs/' + id + '/applicants')).json.applicants;
+  assert.equal(apps.length, 3); assert.ok(apps.every(a => a.status === 'applied' && a.student.skills));
+  const [a1, a2] = apps;
+  assert.equal((await e('POST', '/api/employer/applications/' + a1.applicationId + '/accept', {})).status, 409, 'must be shortlisted first');
+  assert.equal((await e('POST', '/api/employer/applications/' + a1.applicationId + '/shortlist', {})).status, 200);
+  assert.equal((await e('POST', '/api/employer/applications/' + a1.applicationId + '/shortlist', {})).status, 409, 'cannot shortlist twice');
+  await e('POST', '/api/employer/applications/' + a2.applicationId + '/shortlist', {});
+  const sl = (await e('GET', '/api/employer/shortlisted')).json.groups; assert.equal(sl.length, 1); assert.equal(sl[0].applicants.length, 2);
+  const r = await e('POST', '/api/employer/applications/' + a1.applicationId + '/accept', {}); assert.equal(r.status, 200); assert.equal(r.json.jobStatus, 'closed');
+  const after = (await e('GET', '/api/employer/jobs/' + id + '/applicants')).json.applicants;
+  assert.deepEqual(after.map(a => a.status).sort(), ['accepted', 'rejected', 'rejected']); assert.equal(after.find(a => a.applicationId === a1.applicationId).status, 'accepted');
+  assert.equal((await e('GET', '/api/employer/shortlisted')).json.groups.length, 0);
+  const job = (await e('GET', '/api/employer/jobs')).json.jobs.find(j => j.listing.id === id); assert.equal(job.listing.status, 'closed'); assert.equal(job.accepted.name, after.find(a => a.status === 'accepted').student.name);
+  assert.equal((await e('POST', '/api/employer/applications/' + a2.applicationId + '/accept', {})).status, 409, 'closed job cannot accept again');
+  assert.equal((await e('POST', '/api/employer/applications/' + a2.applicationId + '/shortlist', {})).status, 409);
+  assert.ok(!(await st('GET', '/api/listings')).json.listings.some(l => l.id === id), 'closed job hidden from students');
+  assert.equal((await st('POST', '/api/listings/' + id + '/apply', {})).status, 404, 'cannot apply to a closed job');
+  assert.equal((await st('GET', '/api/listings')).json.listings.length, 6);
+  await s.close();
+});
+
+test('hiring: another employer is refused (jobs, applicants, shortlist, accept)', async () => {
+  const s = await start(); const owner = await login(s, 'employer@demo.om'); const other = await otherEmployer(s);
+  const id = await jobIdOf(owner, 'Junior Data Analyst');
+  const app = (await owner('GET', '/api/employer/jobs/' + id + '/applicants')).json.applicants[0];
+  assert.equal((await other('GET', '/api/employer/jobs')).json.jobs.length, 0, 'sees none of the demo employer jobs');
+  assert.equal((await other('GET', '/api/employer/jobs/' + id + '/applicants')).status, 404);
+  assert.equal((await other('POST', '/api/employer/applications/' + app.applicationId + '/shortlist', {})).status, 404);
+  assert.equal((await other('POST', '/api/employer/applications/' + app.applicationId + '/accept', {})).status, 404);
+  assert.equal(s.server.db.prepare('SELECT status FROM applications WHERE id = ?').get(Number(app.applicationId)).status, 'applied', 'nothing changed');
+  await s.close();
+});
+
+test('hiring: an employer-created listing starts open and applications survive a restart', async () => {
+  const s = await start(); const other = await otherEmployer(s);
+  const made = await other('POST', '/api/listings', good); assert.equal(made.status, 201); assert.equal(made.json.listing.status, 'open');
+  const st = await login(s, 'khalid@demo.om'); assert.equal((await st('POST', '/api/listings/' + made.json.listing.id + '/apply', {})).status, 201);
+  const file = s.dbFile; await s.close();
+  const s2 = await start(file); const o2 = s2.client(); await o2('POST', '/api/login', { email: 'other@firm.om', password: 'longenough1' });
+  const jobs = (await o2('GET', '/api/employer/jobs')).json.jobs; assert.equal(jobs.length, 1); assert.equal(jobs[0].applicants, 1);
+  await s2.close();
+});
+
+test('migration: an older database keeps its data, gains status and the applications table, and unowned listings go to the demo employer', async () => {
+  const { DatabaseSync } = require('node:sqlite'); const dbm = require('../server/db.js');
+  const file = path.join(tmp, 'old.db'); const seeded = dbm.open(file); dbm.seedIfEmpty(seeded);
+  seeded.exec('DROP TABLE applications; ALTER TABLE listings DROP COLUMN status;'); seeded.exec("UPDATE listings SET employer_id = NULL WHERE title = 'Junior Accountant'"); seeded.close();
+  const s = await start(file); const e = await login(s, 'employer@demo.om');
+  const jobs = (await e('GET', '/api/employer/jobs')).json.jobs; assert.equal(jobs.length, 7, 'unowned listing assigned'); assert.ok(jobs.every(j => j.listing.status === 'open'));
+  assert.equal((await e('GET', '/api/students')).json.students.length, 3);
+  assert.equal(s.server.db.prepare('SELECT COUNT(*) n FROM applications').get().n, 0);
+  await s.close();
+});

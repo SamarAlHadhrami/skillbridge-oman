@@ -104,36 +104,8 @@ var SB = (typeof window !== 'undefined') ? (window.SB = window.SB || {}) : {};
     ]));
   }
 
-  // Employer area: add listing form, "scored for N students" panel, my listings
-  function employerArea(ctx) {
-    var S = ctx.S, ui = ctx.ui, scored = ui.lastScored;
-    var mine = S.listings.filter(function (l) { return l.employerId === S.me.employerId; }).reverse();
-    var scoredPanel = scored ? el('section', { class: 'card stack-sm scored', 'aria-live': 'polite' }, [
-      el('h2', { class: 'h3' }, T('emp.scored', { n: scored.rows.length })), el('p', { class: 'muted small' }, scored.title + ' - ' + T('emp.scoredHint')),
-      el('ul', { class: 'scored-list' }, scored.rows.map(function (r) {
-        return el('li', { class: 'scored-row', 'data-student': r.id }, [el('span', { class: 'scored-name' }, r.name),
-          el('span', { class: 'bar' }, el('span', { class: 'bar-fill', style: 'width:' + r.pct + '%' })), el('strong', { class: 'scored-pct' }, r.pct + '%')]);
-      }))
-    ]) : null;
-    var items = mine.map(function (l) {
-      return el('article', { class: 'card my-listing' + (ui.highlightId === l.id ? ' highlight' : ''), 'data-id': l.id }, [
-        el('div', { class: 'job-main' }, [
-          el('h3', { class: 'job-title' }, SB.i18n.listingTitle(l)),
-          el('p', { class: 'muted' }, SB.i18n.label('sectors', l.sector) + ' - ' + SB.i18n.label('locations', l.location)),
-          el('div', { class: 'badges' }, [el('span', { class: 'badge' }, T('type.' + l.type)),
-            l.omanisation ? el('span', { class: 'badge badge-oman', tabindex: '0', title: T('omanisation.tip'), 'aria-label': T('omanisation.badge') + ': ' + T('omanisation.tip') }, T('omanisation.badge')) : null,
-            el('span', { class: 'badge badge-muted' }, T('emp.skillsCount', { n: l.skills.length }))]),
-          el('p', { class: 'muted small' }, l.skills.map(function (k) { return SB.i18n.label('skill', k.name) + ' (' + T('need.' + k.need) + ')'; }).join(', '))
-        ])
-      ]);
-    });
-    return el('div', { class: 'wrap stack page-stack' }, [
-      el('div', null, [el('h1', { class: 'h2' }, T('emp.title')), el('p', { class: 'muted' }, T('emp.hello', { name: S.me.company || S.me.name }))]),
-      SB.ui.employer(ctx), scoredPanel,
-      el('section', { class: 'stack-sm' }, [el('h2', { class: 'h3' }, T('emp.myListings')),
-        items.length ? el('div', { class: 'grid' }, items) : SB.ui.emptyState(T('emp.noListings'))])
-    ]);
-  }
+  // Employer area: the menu screens live in js/employer.js
+  function employerArea(ctx) { return SB.employerPages.page(ctx); }
 
   // Friendly 404
   function notFound() {

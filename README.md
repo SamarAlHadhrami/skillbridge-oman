@@ -23,6 +23,9 @@ The login page also has one-click "Demo student" and "Demo employer" buttons. Si
 ## CV step (new students)
 After a student registers, the app opens `#/student/onboarding`: upload a CV (.pdf, .docx or .txt, up to 2 MB) or paste its text, or press Skip. The app looks for known skills (whole words only, plus a few synonyms such as "MS Excel" = Excel), suggests a name and major, and shows "Here is what we found. Is it right?". The student edits names, levels and skills, and nothing is saved until Confirm. Matching is plain word search in the browser: no AI, no network calls to other sites. PDF and Word files are read in memory by the local server (`POST /api/cv/extract`, students only) and the text goes straight back; the file and the CV text are never stored or written to disk. The Profile tab has an "Import from CV" button and a "Profile strength" bar (skills out of 5, display only).
 
+## Hiring flow
+Students press **Apply** on a job (once only) and see the status: Applied, Shortlisted, Accepted or Rejected. Employers get a menu: **Post a job**, **My jobs** (open jobs with applicant counts; open one to see applicants sorted by match %, each with a Met / Below level / Missing report, Show math and Shortlist), **Shortlisted** (grouped by job; Accept rejects the other applicants and closes the job) and **Closed jobs** (with the accepted candidate; closed jobs cannot be reopened). Match numbers come from the same scoring code as the student side and use skills only.
+
 ## Files (skillbridge/)
 - `server.js`, `server/db.js`, `server/api.js`: static server, SQLite database, JSON API (register, login, logout, me, students, profile, listings, CV text extraction). Parameterised SQL only; passwords hashed with salted scrypt; session cookie is HttpOnly and SameSite=Lax; roles checked on the server.
 - `index.html`, `css/tokens.css`, `css/style.css`: page, design tokens, styles (logical properties for RTL).

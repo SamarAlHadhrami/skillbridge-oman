@@ -263,7 +263,7 @@ test('Omanisation', 'exactly the 3 declared seed roles carry the single Omanisat
   await logout(p); await demoEmployer(p);
   const sk = [['Excel', 'Essential', 'Intermediate'], ['SQL', 'Desirable', 'Beginner']];
   await addListing(p, { title: 'Twin Tagged', oman: true, skills: sk }); await p.waitForSelector('.scored');
-  await addListing(p, { title: 'Twin Plain', skills: sk }); await p.waitForFunction(() => document.querySelectorAll('.my-listing').length === 9);
+  await addListing(p, { title: 'Twin Plain', skills: sk }); await p.click('#etab-jobs'); await p.waitForFunction(() => document.querySelectorAll('.my-listing').length === 9);
   const rows = await p.$$eval('.scored-row', r => r.map(x => x.textContent)); eq(rows.length, 3);
   await logout(p); await demoStudent(p);
   const c = await cards(p), a = c.find(x => x.title === 'Twin Tagged'), b = c.find(x => x.title === 'Twin Plain'); eq([a.pct, a.pts], [b.pct, b.pts]);
@@ -297,8 +297,8 @@ test('M6: employer success + scored panel', 'new listing: toast, "Scored for 3 s
   const st = (await api(p, '/api/students')).students, l = (await api(p, '/api/listings')).listings.find(x => x.title === 'Data Clerk'); ok(l, 'saved in DB'); eq(l.omanisation, true); eq(l.skills[0].name, 'python');
   const rows = await p.$$eval('.scored-row', r => r.map(x => [x.querySelector('.scored-name').textContent, x.querySelector('.scored-pct').textContent]));
   eq(rows, st.map(s => [s.name, refPct(l, s) + '%']));
-  ok(await p.isVisible('.my-listing:has-text("Data Clerk") .badge-oman')); ok(await p.locator('.highlight').count() === 1, 'highlight');
   eq(await p.locator('.card input[list="dl-sectors"]').inputValue(), '', 'form cleared');
+  await p.click('#etab-jobs'); await p.waitForSelector('.my-listing'); ok(await p.isVisible('.my-listing:has-text("Data Clerk") .badge-oman'));
   await p.reload(); await p.waitForSelector('.my-listing'); eq(await p.locator('.my-listing').count(), 8);
   await logout(p); await demoStudent(p); const mine = (await cards(p)).find(x => x.title === 'Data Clerk'); ok(mine, 'new listing visible in Matches immediately');
   eq(mine.pct, refPct(l, st[0]) + '%');
@@ -313,7 +313,7 @@ test('Persistence: server restart', 'accounts, profile, listings and sessions su
   await env.srv.stop();
   const s2 = await startServer(env.srv.file);
   try {
-    await p.goto(s2.base + '/#/employer'); await p.waitForSelector('.my-listing'); ok((await p.textContent('main')).includes('Survivor Job'), 'listing lost; session should also survive');
+    await p.goto(s2.base + '/#/employer/jobs'); await p.waitForSelector('.my-listing'); ok((await p.textContent('main')).includes('Survivor Job'), 'listing lost; session should also survive');
     await logout(p); await p.goto(s2.base + '/#/login'); await p.fill('#au-email', 'rita@test.om'); await p.fill('#au-password', 'longenough1'); await p.click('#login-submit'); await p.waitForSelector('.job');
     const c = await p.$$eval('.job', e => e.map(x => [x.querySelector('.job-title').textContent, x.querySelector('.pct').textContent])); eq(c[0], ['Survivor Job', '100%']); eq(c.length, 8);
     await goTab(p, 'profile', '#pf-skill'); ok(await p.isVisible('button[aria-label="Remove Welding"]'));
@@ -331,7 +331,7 @@ test('Security: XSS strings', 'script/HTML strings in names, company, titles and
   await logout(p);
   await register(p, 'employer', { name: '<u>Evil</u> Corp', email: 'evil@test.om' }); await p.waitForSelector('.card input[list="dl-sectors"]');
   await addListing(p, { title: '<b>bold</b> <img src=x onerror="window.__x=5">', sector: '<script>window.__x=6</script>', location: '<i>x</i>', skills: [['<u>skill</u>', 'Essential', 'Beginner']] }); await p.waitForSelector('.scored');
-  ok((await p.textContent('.scored')).includes('<img src=x')); ok((await p.textContent('.my-listing')).includes('<b>bold</b>'));
+  ok((await p.textContent('.scored')).includes('<img src=x')); await p.click('#etab-jobs'); await p.waitForSelector('.my-listing'); ok((await p.textContent('.my-listing')).includes('<b>bold</b>'));
   eq(await p.locator('main b, main i, main u, main img, main svg[onload], main script').count(), 0, 'html injected in employer area');
   await logout(p); await loginAs(p, 'xss@test.om', 'longenough1'); await p.waitForSelector('.job');
   eq(await p.locator('main b, main i, main u, main img').count(), 0, 'html injected in student area');
@@ -418,8 +418,8 @@ test('M9: Arabic search + toast + input', 'Arabic keywords find listings; Arabic
   await p.fill('input[type=search]', 'excel'); eq((await titles(p)).length, 3, 'English still works in AR');
   await logout(p); await register(p, 'employer', { name: 'شركة النخيل', email: 'nakheel@test.om' }); await p.waitForSelector('.card input[list="dl-sectors"]');
   await addListing(p, { ar: true, title: 'مهندس شبكات', sector: 'Telecom', location: 'نزوى', skills: [['برمجة', 'Essential', 'Beginner']] }); await p.waitForSelector('.scored');
-  ok((await toasts(p)).some(t => t.includes('أُضيفت الفرصة وتم تقييمها لـ 3 طلاب')), String(await toasts(p))); ok((await p.textContent('.my-listing')).includes('مهندس شبكات'));
-  ok((await p.textContent('main')).includes('شركة النخيل'));
+  ok((await toasts(p)).some(t => t.includes('أُضيفت الفرصة وتم تقييمها لـ 3 طلاب')), String(await toasts(p))); await p.click('#etab-jobs'); await p.waitForSelector('.my-listing'); ok((await p.textContent('main')).includes('مهندس شبكات'));
+  ok((await p.textContent('.header')).includes('شركة النخيل'));
 });
 
 // ---------- crawl, layout, motion, screenshots ----------
@@ -619,6 +619,82 @@ test('Gap report: Arabic at 390px', 'Arabic dialog with RTL, translated groups, 
   await q.keyboard.press('Tab'); ok(await q.evaluate(() => !!document.activeElement.closest('.dialog')), 'focus stays inside');
   await q.screenshot({ path: path.join(SHOTS, 'gap-courses-ar-390.png'), fullPage: false });
   await q.keyboard.press('Escape'); eq(await q.locator('.dialog').count(), 0);
+});
+
+// ---------- hiring flow ----------
+const applicantNames = p => p.$$eval('.applicant .applicant-name', e => e.map(x => x.textContent));
+const applicantPcts = p => p.$$eval('.applicant', e => e.map(x => x.dataset.pct + '%'));
+async function applyAs(p, email, title) {
+  await loginAs(p, email); await p.waitForSelector('.job');
+  await p.locator('.job', { hasText: title }).locator('.apply-btn').click();
+  await p.locator('.job', { hasText: title }).locator('.app-status').waitFor();
+}
+test('Employer flow', 'post a job on its own screen -> students apply once -> employer sees applicants sorted by the same match % -> shortlist -> accept closes the job, rejects the rest -> closed jobs list, no reopen; students no longer see the closed job; guards; AR; 390px', async (p, env) => {
+  await demoEmployer(p);
+  // 1. Post a job: its own full screen, nothing else on it
+  eq(await p.evaluate(() => location.hash), '#/employer');
+  eq(await p.$$eval('.tab', t => t.map(x => x.textContent.trim())), ['Post a job', 'My jobs', 'Shortlisted', 'Closed jobs']);
+  eq(await p.locator('.my-listing, .applicant, .short-group').count(), 0, 'no job lists on the Post screen');
+  const sk = [['Python', 'Essential', 'Beginner'], ['Excel', 'Desirable', 'Beginner']];
+  await addListing(p, { title: 'Flow Job', sector: 'Retail', location: 'Muscat', skills: sk }); await p.waitForSelector('.scored');
+  eq(await p.locator('.scored-row').count(), 3, 'scored for 3 students at once');
+  // 2. Students apply, once only
+  await logout(p);
+  await applyAs(p, 'aisha@demo.om', 'Flow Job'); eq(await p.locator('.job', { hasText: 'Flow Job' }).locator('.apply-btn').count(), 0, 'button replaced by the status');
+  eq(await p.locator('.job', { hasText: 'Flow Job' }).locator('.app-status').getAttribute('data-status'), 'applied');
+  eq(await p.locator('.job', { hasText: 'Junior Data Analyst' }).locator('.app-status').getAttribute('data-status'), 'applied', 'seeded demo application is shown');
+  eq(await p.locator('.job', { hasText: 'Junior Accountant' }).locator('.apply-btn').count(), 1, 'jobs not yet applied to keep the button');
+  await p.reload(); await p.waitForSelector('.job'); eq(await p.locator('.job', { hasText: 'Flow Job' }).locator('.app-status').getAttribute('data-status'), 'applied', 'status survives reload');
+  const again = await p.evaluate(async id => (await fetch('/api/listings/' + id + '/apply', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })).status, await p.locator('.job', { hasText: 'Flow Job' }).getAttribute('data-id'));
+  eq(again, 409, 'second apply is refused by the server');
+  await logout(p); await applyAs(p, 'khalid@demo.om', 'Flow Job'); await logout(p); await applyAs(p, 'maryam@demo.om', 'Flow Job'); await logout(p);
+  // student cannot open employer screens
+  await loginAs(p, 'aisha@demo.om'); await p.waitForSelector('.job'); await p.goto(p.base + '/#/employer/jobs'); await p.waitForSelector('.job'); eq(await p.evaluate(() => location.hash), '#/student/matches'); await logout(p);
+  // 3. My jobs
+  await demoEmployer(p); await p.click('#etab-jobs'); await p.waitForSelector('.my-listing');
+  eq(await p.locator('.my-listing').count(), 8, 'all my open jobs');
+  eq(await p.locator('.my-listing', { hasText: 'Flow Job' }).locator('.applicant-count').getAttribute('data-count'), '3');
+  eq(await p.locator('.my-listing', { hasText: 'Junior Data Analyst' }).locator('.applicant-count').getAttribute('data-count'), '3');
+  eq(await p.locator('.my-listing', { hasText: 'Junior Accountant' }).locator('.applicant-count').getAttribute('data-count'), '0');
+  // 4. Job screen: applicants sorted by match %, same numbers as the reference
+  await p.locator('.my-listing', { hasText: 'Flow Job' }).locator('a.btn').click(); await p.waitForSelector('.applicant');
+  const studentsApi = (await api(p, '/api/students')).students, ls = (await api(p, '/api/listings')).listings, flow = ls.find(l => l.title === 'Flow Job');
+  const expected = studentsApi.map(s => ({ name: s.name, pct: refPct(flow, s) })).sort((a, b) => b.pct - a.pct || (a.name < b.name ? -1 : 1));
+  eq(await applicantNames(p), expected.map(x => x.name)); eq(await applicantPcts(p), expected.map(x => x.pct + '%'));
+  eq(expected.map(x => x.pct), [100, 33, 33]);
+  const row = p.locator('.applicant', { hasText: 'Khalid' });
+  ok((await row.textContent()).includes('Met 1') && (await row.textContent()).includes('Missing 1'), 'skill report counts');
+  await row.locator('button:has-text("Show math")').click(); const mline = await row.locator('.math-total').textContent(); ok(mline.includes('-> 33%'), mline);
+  await row.locator('button:has-text("Gap report")').click(); eq(await gapCounts(p), [['met', '1', 1], ['below', '0', 0], ['missing', '1', 1]]); eq(await p.locator('#gap-courses-btn').count(), 0, 'no course button for employers'); await p.keyboard.press('Escape');
+  // 5. Shortlist two
+  await p.locator('.applicant', { hasText: 'Aisha' }).locator('.shortlist-btn').click(); await p.locator('.applicant', { hasText: 'Aisha' }).locator('.app-status[data-status=shortlisted]').waitFor();
+  await p.locator('.applicant', { hasText: 'Khalid' }).locator('.shortlist-btn').click(); await p.locator('.applicant', { hasText: 'Khalid' }).locator('.app-status[data-status=shortlisted]').waitFor();
+  eq(await p.locator('.shortlist-btn').count(), 1, 'only Maryam can still be shortlisted');
+  // 6. Shortlisted: grouped by job with Accept
+  await p.click('#etab-shortlisted'); await p.waitForSelector('.short-group'); eq(await p.locator('.short-group').count(), 1); eq(await applicantNames(p), ['Aisha Al Balushi', 'Khalid Al Harthi']);
+  await p.locator('.applicant', { hasText: 'Khalid' }).locator('.accept-btn').click(); ok((await p.textContent('.dialog')).includes('cannot be undone'));
+  await p.locator('.dialog button', { hasText: 'Cancel' }).click(); eq(await p.locator('.short-group').count(), 1, 'cancel changes nothing');
+  await p.locator('.applicant', { hasText: 'Khalid' }).locator('.accept-btn').click(); await p.locator('.dialog button', { hasText: 'Accept and close job' }).click();
+  await p.waitForSelector('.empty'); ok((await toasts(p)).some(t => t.includes('Khalid Al Harthi accepted')), String(await toasts(p)));
+  // 7. Closed jobs: accepted candidate, no reopen
+  await p.click('#etab-closed'); await p.waitForSelector('.closed-job'); eq(await p.locator('.closed-job').count(), 1);
+  ok((await p.textContent('.closed-job')).includes('Flow Job') && (await p.textContent('.closed-job')).includes('Accepted: Khalid Al Harthi'));
+  eq(await p.locator('main button, main a.btn').filter({ hasText: /reopen/i }).count(), 0, 'no reopen control');
+  await p.click('#etab-jobs'); await p.waitForSelector('.my-listing'); eq(await p.locator('.my-listing').count(), 7, 'closed job left My jobs');
+  await p.goto(p.base + '/#/employer/jobs/' + flow.id); await p.waitForSelector('.applicant');
+  eq(await p.$$eval('.applicant', e => e.map(x => x.querySelector('.applicant-name').textContent + ':' + x.querySelector('.app-status').dataset.status)), ['Aisha Al Balushi:rejected', 'Khalid Al Harthi:accepted', 'Maryam Al Hinai:rejected']);
+  eq(await p.locator('.shortlist-btn').count(), 0, 'closed job has no shortlist buttons'); ok((await p.textContent('main')).includes('This job is closed'));
+  // Arabic + phone layout on the employer screens
+  await toggleLang(p); await p.waitForSelector('.applicant'); ok((await p.textContent('.tabs')).includes('وظائفي') && (await p.textContent('.tabs')).includes('الوظائف المغلقة'));
+  ok((await p.textContent('main')).includes('هذه الوظيفة مغلقة')); eq(await p.evaluate(() => document.documentElement.dir), 'rtl'); await toggleLang(p);
+  const q = await env.newPage({ viewport: { width: 390, height: 800 } }); await q.goto(q.base + '/#/login'); await q.click('#demo-employer'); await q.waitForSelector('.card input[list="dl-sectors"]');
+  for (const k of ['post', 'jobs', 'shortlisted', 'closed']) { await q.click('#etab-' + k); await q.waitForTimeout(300); eq(await q.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'overflow on ' + k); }
+  await q.goto(q.base + '/#/employer/jobs/' + flow.id); await q.waitForSelector('.applicant'); eq(await q.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'overflow on job screen');
+  // 8. Students: the closed job is gone from Matches, golden results unchanged
+  await logout(p); await loginAs(p, 'aisha@demo.om'); await p.waitForSelector('.job');
+  eq((await cards(p)).map(c => c.title + ' ' + c.pct), ['Software Developer Intern 100%', 'Junior Data Analyst 50%', 'Junior Accountant 50%', 'Network Support Technician 43%', 'Guest Services Trainee 38%', 'Logistics Coordinator 38%', 'Customer Experience Intern 17%']);
+  const closedApply = await p.evaluate(async id => (await fetch('/api/listings/' + id + '/apply', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })).status, flow.id); eq(closedApply, 404, 'cannot apply to a closed job');
+  await goTab(p, 'top3', '.top-card'); ok(!(await p.textContent('main')).includes('Flow Job'));
 });
 
 run(tests).then(({ results, fail }) => {
