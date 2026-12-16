@@ -1,6 +1,6 @@
 # PROGRESS
 
-**Current phase:** PHASE 11 DONE (CV onboarding). Phases 1-10 done. Next step: none.
+**Current phase:** PHASE 12 DONE (clearer gap report with courses). Phases 1-11 done. Next step: none.
 
 ## Done
 - Phase 1: skeleton, data.js (seed, catalogue, courses, labels), scoring.js (integer half-point math), scoring tests.
@@ -27,11 +27,15 @@
 - Profile tab: "Import from CV" button and a "Profile strength" bar (skills out of 5, display only). `js/scoring.js` untouched.
 - The app now has two npm packages (`npm install` in `skillbridge/` once).
 
+## Phase 12: gap report (branch v2-gap)
+- The "Gap report" dialog now has three coloured groups (Met, Below level, Missing) with a count in each header, icons, the Essential/Desirable badge and the required level; Below level also shows "Your level -> Required level".
+- "See recommended courses" expands a list for every Below level and Missing skill: up to 2 courses each (title, provider, Free/Paid chip, https link in a new tab with rel=noopener) or "No course listed yet". `js/scoring.js` untouched.
+
 ## Test results (all green)
 - `node tests/scoring.test.js` 30 PASS, `store.test.js` 20 PASS, `i18n.test.js` 4 PASS, `courses.test.js` 5 PASS, `cv.test.js` 10 PASS.
 - `node tests/reference.test.js`: 12000 scores + 2000 sort orders + 2000 Top 3 vs a separate exact implementation, 0 mismatches.
 - `node --test tests/api.test.js`: 17 PASS (incl. CV extraction: roles, types, fake files, size, scanned PDF, nothing stored; register, login, wrong password, role guards, validation, restart persistence, SQL injection, XSS, path traversal, CSRF, import/reset).
-- `cd tests/e2e && node app.spec.js`: 37 PASS, 0 FAIL, zero console/page errors. Screenshots (EN/AR, 1280/390) in `tests/e2e/shots/`, reviewed.
+- `cd tests/e2e && node app.spec.js`: 39 PASS, 0 FAIL, zero console/page errors. Screenshots (EN/AR, 1280/390) in `tests/e2e/shots/`, reviewed.
 
 ## Requirement table (item -> e2e test -> result)
 | Item | Test | Result |
@@ -73,6 +77,8 @@
 | CV: txt, bad files and empty input | txt is read in the browser; wrong type, fake pdf, empty input and a scanned pdf show clear messages; Skip goes to Matches and saves nothing | PASS |
 | CV: Arabic | onboarding and review in Arabic with RTL, Arabic labels, strength bar, no hard-coded English | PASS |
 | CV: guards and strength | anonymous and employer cannot open onboarding; strength bar caps at 100% and does not change any score | PASS |
+| Gap report: groups and courses | dialog has Met / Below level / Missing groups with counts, a courses button that expands, https new-tab links with noopener, "No course listed yet", closes with Escape | PASS |
+| Gap report: Arabic at 390px | Arabic dialog with RTL, translated groups, courses and no-course text, no overflow at 390px, focus stays in the dialog | PASS |
 
 ## Open items
 - None. Optional cmdk-style command search was not built.

@@ -168,22 +168,45 @@ var SB = (typeof window !== 'undefined') ? (window.SB = window.SB || {}) : {};
     ]);
   }
 
-  // Gap report dialog: Met / Below level / Missing
+  // Gap report dialog: Met / Below level / Missing, each with a count, plus an expandable course list
+  var GAP_ICON = { met: 'check', below: 'trendUp', missing: 'x' };
+  function courseList(rows) {
+    return el('div', { class: 'gap-courses', id: 'gap-courses' }, rows.map(function (r) {
+      var found = SB.courses.forSkill(r.name, 2).filter(function (c) { return /^https:\/\//i.test(c.link); });
+      return el('section', { class: 'gap-course-skill' }, [
+        el('h4', null, L('skill', r.name)),
+        found.length ? el('ul', { class: 'gap-course-list' }, found.map(function (f) {
+          return el('li', { class: 'course-item' }, [
+            el('a', { href: f.link, target: '_blank', rel: 'noopener', class: 'course-link' }, [f.title, el('span', { class: 'sr-only' }, ' ' + T('course.opensNew'))]),
+            el('div', { class: 'muted small' }, T('course.by', { provider: f.provider })),
+            el('span', { class: 'chip ' + (f.price === 'paid' ? 'chip-neutral' : 'chip-met') }, T('course.' + f.price))]);
+        })) : el('p', { class: 'muted small gap-no-course' }, T('gap.noCourse'))]);
+    }));
+  }
   function gapDialog(item) {
+    var all = item.score.rows;
     var groups = ['met', 'below', 'missing'].map(function (st) {
-      var rows = item.score.rows.filter(function (r) { return r.status === st; });
-      return el('section', { class: 'gap-group' }, [
-        el('h3', null, statusChip(st)),
+      var rows = all.filter(function (r) { return r.status === st; });
+      return el('section', { class: 'gap-group gap-' + st, 'data-status': st }, [
+        el('h3', { class: 'gap-head' }, [el('span', { class: 'gap-icon', 'aria-hidden': 'true' }, SB.icons.icon(GAP_ICON[st], 16)), el('span', null, T('status.' + st)), el('span', { class: 'gap-count' }, String(rows.length))]),
         rows.length ? el('ul', { class: 'gap-list' }, rows.map(function (r) {
           var detail = st === 'below' ? T('gap.needs', { have: T('level.' + r.studentLevel), need: T('level.' + r.minLevel) })
-            : st === 'missing' ? T('gap.needs', { have: T('gap.notHave'), need: T('level.' + r.minLevel) }) : T('level.' + r.studentLevel);
-          return el('li', null, [el('strong', null, L('skill', r.name)), ' ', el('span', { class: 'badge badge-' + r.need }, T('need.' + r.need)), el('div', { class: 'muted small' }, detail)]);
+            : st === 'missing' ? T('gap.needs', { have: T('gap.notHave'), need: T('level.' + r.minLevel) }) : T('gap.requiredLevel', { level: T('level.' + r.minLevel) }) + ' - ' + T('gap.yourLevel', { level: T('level.' + r.studentLevel) });
+          return el('li', { class: 'gap-row' }, [el('div', { class: 'gap-row-top' }, [el('strong', null, L('skill', r.name)), el('span', { class: 'badge badge-' + r.need }, T('need.' + r.need))]), el('div', { class: 'small gap-detail' }, detail)]);
         })) : el('p', { class: 'muted small' }, T('gap.none'))
       ]);
     });
-    var d;
-    var body = el('div', null, [groups, el('div', { class: 'dialog-actions' },
-      el('button', { class: 'btn btn-outline', type: 'button', onclick: function () { d.close(); } }, T('gap.close')))]);
+    var lacking = all.filter(function (r) { return r.status !== 'met'; });
+    var d, shown = false, panel = null;
+    var toggle = el('button', { class: 'btn', type: 'button', id: 'gap-courses-btn', 'aria-expanded': 'false', 'aria-controls': 'gap-courses', onclick: function () {
+      shown = !shown;
+      if (shown && !panel) { panel = courseList(lacking); toggle.parentNode.insertBefore(panel, toggle.nextSibling); }
+      if (panel) panel.hidden = !shown;
+      toggle.setAttribute('aria-expanded', String(shown)); toggle.firstChild.textContent = shown ? T('gap.hideCourses') : T('gap.showCourses');
+    } }, [el('span', null, T('gap.showCourses'))]);
+    var body = el('div', null, [groups,
+      el('div', { class: 'gap-courses-wrap' }, lacking.length ? [toggle] : [el('p', { class: 'note' }, T('gap.allMet'))]),
+      el('div', { class: 'dialog-actions' }, el('button', { class: 'btn btn-outline', type: 'button', onclick: function () { d.close(); } }, T('gap.close')))]);
     d = dialog(T('gap.title', { title: SB.i18n.listingTitle(item.listing) }), body);
   }
 

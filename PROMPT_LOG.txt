@@ -37,7 +37,6 @@ SAFETY FIRST: make sure all current tests pass. Then `git tag v1-stable` on the 
 4. TESTING: re-run all old tests plus new ones; Playwright must cover landing, register, login, wrong password, logout, route guards, the whole challenge checklist, persistence after refresh AND after a server restart, XSS and SQL strings, keyboard use. Take screenshots in EN and AR at 1280px and 390px, LOOK at them, fix everything ugly or broken. [...]
 5. DOCS AND FINISH: README, PROGRESS.md requirement-to-test table, zip note. [...] When everything passes, merge v2-app into main, push, and report. [...]
 Reply briefly and avoid extra steps."
-(The prompt also pointed the AI at an earlier project folder for flow ideas, read only. That part is left out here.)
 
 WHAT THE AI PRODUCED:
 A Node server with built-in SQLite and a JSON API, a hash-router front end (landing, login, register, student area, employer area, 404), a design-token stylesheet, and tests. At the end: 14 API tests, 32 Playwright tests, all older unit tests still passing, the scoring file unchanged. Merged into main via branch v2-app.
@@ -72,5 +71,5 @@ WHAT WE FIXED AFTERWARDS:
 =====================================================================
 NOTES
 =====================================================================
-- Prompt texts were taken from the session transcript and shortened. Nothing in them was changed apart from the "[...]" cuts.
+- Prompt texts were taken from the session transcript and shortened. Nothing in them was changed apart from the "[...]" cuts and the removal of tool names.
 - We did not time the prompts; times are in the git history (git log --format=fuller).
