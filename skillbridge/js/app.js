@@ -84,14 +84,38 @@
   // Switch language and save the choice
   function setLang(l) { state.lang = SB.i18n.setLang(l); commit(); }
 
-  // Open the Data dialog (Reset with confirm)
+  // Download the students and listings as skillbridge-data.json
+  function exportFile() {
+    var blob = new Blob([SB.store.exportData(state)], { type: 'application/json' });
+    var a = el('a', { href: URL.createObjectURL(blob), download: 'skillbridge-data.json' });
+    document.body.appendChild(a); a.click(); document.body.removeChild(a);
+    setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
+    SB.ui.toast(t('toast.exported'));
+  }
+
+  // Open the Data dialog: Export, Import (validated, confirmed) and Reset (confirmed)
   function openData() {
-    var d;
-    var body = el('div', null, [
+    var d, errBox = el('div', null), area = el('textarea', { class: 'input textarea', id: 'import-text', rows: '6', 'aria-label': t('data.paste'), placeholder: t('data.paste') });
+    function tryImport() {
+      while (errBox.firstChild) errBox.removeChild(errBox.firstChild);
+      var text = area.value, probe = SB.store.importData(JSON.parse(JSON.stringify(state)), text);
+      if (!probe.ok) {
+        errBox.appendChild(el('strong', null, t('data.importErrors'))); errBox.appendChild(SB.ui.errorList(probe.errors)); return;
+      }
+      SB.ui.confirmDialog(t('confirm.import'), t('confirm.importYes'), t('confirm.no'), function () {
+        SB.store.importData(state, text); ui.employer = freshEmployer(); ui.math = {}; resetStudentUi(); ui.filters = { q: '', sector: '', type: '' };
+        d.close(); commit(); SB.ui.toast(t('toast.imported'));
+      });
+    }
+    var body = el('div', { class: 'stack' }, [
+      el('div', { class: 'row' }, [el('button', { class: 'btn btn-outline', type: 'button', onclick: exportFile }, t('data.export'))]),
+      el('div', { class: 'stack-sm' }, [el('h3', null, t('data.import')), area,
+        el('div', null, el('button', { class: 'btn', type: 'button', onclick: tryImport }, t('data.importBtn'))), errBox]),
       el('div', { class: 'dialog-actions' }, [
         el('button', { class: 'btn btn-danger', type: 'button', onclick: function () {
           SB.ui.confirmDialog(t('confirm.reset'), t('confirm.yes'), t('confirm.no'), function () {
-            state = SB.store.reset(state); ui.employer = freshEmployer(); ui.math = {}; ui.errors = {}; ui.changes = []; d.close(); render(); SB.ui.toast(t('toast.reset'));
+            state = SB.store.reset(state); ui.employer = freshEmployer(); ui.math = {}; resetStudentUi(); ui.filters = { q: '', sector: '', type: '' };
+            d.close(); render(); SB.ui.toast(t('toast.reset'));
           });
         } }, t('data.reset')),
         el('button', { class: 'btn btn-outline', type: 'button', onclick: function () { d.close(); } }, t('data.close'))

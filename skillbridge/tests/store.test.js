@@ -91,5 +91,29 @@ test('addListing validates and adds scored-ready listing; nothing saved on error
   eq([r.ok, state.listings.length, r.listing.title, r.listing.skills[0].name], [true, 8, 'Data Clerk', 'python']);
 });
 
+test('export then import round trip', function () {
+  var a = store.seedState(), b = store.seedState(); b.lang = 'ar'; b.students = b.students.slice(0, 1); b.listings = [];
+  var r = store.importData(b, store.exportData(a));
+  eq([r.ok, b.students.length, b.listings.length, b.lang, b.activeStudentId], [true, 3, 7, 'ar', 's1']);
+  eq(b.listings[0].ar.title, 'محلل بيانات مبتدئ');
+});
+test('import invalid changes nothing', function () {
+  var s = store.seedState(), before = JSON.stringify(s);
+  eq(codes(store.importData(s, '{bad')), ['json_invalid']);
+  eq(codes(store.importData(s, '{"students":[]}')), ['shape_invalid']);
+  eq(codes(store.importData(s, { students: [], listings: [] })), ['shape_invalid']);
+  var r = store.importData(s, { students: [{ name: 'A', major: 'B', skills: [{ name: 'x', level: 'Expert' }] }], listings: [] });
+  eq(r.ok, false); eq(JSON.stringify(s), before);
+});
+test('import generates missing ids, dedupes ids and skills', function () {
+  var s = store.seedState();
+  var r = store.importData(s, { students: [{ name: 'A', major: 'B', skills: [{ name: 'SQL', level: 'Beginner' }, { name: ' sql ', level: 'Advanced' }] }, { id: 'q', name: 'C', major: 'D', skills: [] }, { id: 'q', name: 'E', major: 'F', skills: [] }],
+    listings: [{ title: 'T', sector: 'S', location: 'L', type: 'Job', skills: [{ name: 'X', need: 'Essential', minLevel: 'Beginner' }] }] });
+  eq(r.ok, true);
+  eq(s.students[0].skills, [{ name: 'SQL', level: 'Advanced' }]);
+  eq(new Set(s.students.map(function (x) { return x.id; })).size, 3);
+  eq(typeof s.listings[0].id, 'string');
+});
+
 console.log(fails ? fails + ' FAILED' : 'ALL PASSED');
 process.exit(fails ? 1 : 0);

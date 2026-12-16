@@ -115,6 +115,34 @@ if (typeof require !== 'undefined' && !SB.scoring) SB.scoring = require('./scori
     return { ok: true, errors: [], listing: l };
   }
 
-  SB.store = { upsertSkill: upsertSkill, removeSkill: removeSkill, updateStudent: updateStudent, addStudent: addStudent, addListing: addListing, KEY: KEY, setStorage: setStorage, seedState: seedState, load: load, save: save, reset: reset, newId: newId, isBlocked: isBlocked };
+  // Export students and listings as pretty JSON text
+  function exportData(state) { return JSON.stringify({ students: state.students, listings: state.listings }, null, 2); }
+
+  // Import text/object after full validation; on any error change nothing. Keeps lang, activates first student
+  function importData(state, input) {
+    var obj = input;
+    if (typeof input === 'string') { try { obj = JSON.parse(input); } catch (e) { return { ok: false, errors: [{ code: 'json_invalid' }] }; } }
+    var v = SB.scoring.validateImport(obj);
+    if (!v.ok) return v;
+    var used = {};
+    function uid(id) { if (typeof id !== 'string' || !id || used[id]) id = newId(); used[id] = true; return id; }
+    var students = obj.students.map(function (s) {
+      var st = { id: uid(s.id), name: clean(s.name), major: clean(s.major), skills: [] };
+      (s.skills || []).forEach(function (k) { var key = SB.scoring.skillKey(k.name), hit = st.skills.filter(function (x) { return SB.scoring.skillKey(x.name) === key; })[0];
+        if (!hit) st.skills.push({ name: clean(k.name), level: k.level });
+        else if (SB.scoring.levelRank(k.level) > SB.scoring.levelRank(hit.level)) hit.level = k.level; });
+      return st;
+    });
+    var listings = obj.listings.map(function (l) {
+      var out = { id: uid(l.id), title: clean(l.title), sector: clean(l.sector), location: clean(l.location), type: l.type,
+        skills: l.skills.map(function (k) { return { name: clean(k.name), need: k.need, minLevel: k.minLevel }; }) };
+      if (l.ar && typeof l.ar.title === 'string') out.ar = { title: l.ar.title };
+      return out;
+    });
+    state.students = students; state.listings = listings; state.activeStudentId = students[0].id;
+    return { ok: true, errors: [] };
+  }
+
+  SB.store = { exportData: exportData, importData: importData, upsertSkill: upsertSkill, removeSkill: removeSkill, updateStudent: updateStudent, addStudent: addStudent, addListing: addListing, KEY: KEY, setStorage: setStorage, seedState: seedState, load: load, save: save, reset: reset, newId: newId, isBlocked: isBlocked };
 })();
 if (typeof module !== 'undefined' && module.exports) module.exports = SB.store;

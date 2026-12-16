@@ -383,6 +383,70 @@ test('N1: 70% counter on Matches', 'Matches summary counts listings at 70%+ (rea
   eq((await summary(p)).trim(), '1 listings - 1 at 70% or more');
 });
 
+// ---------- Phase 7 ----------
+test('M7: Reset', 'Reset needs confirm, restores seed (listings, students, skills), keeps language', async p => {
+  await tab(p, 'profile'); await p.fill('#ns-name', 'Temp'); await p.fill('#ns-major', 'T'); await p.click('button:has-text("Add student")');
+  await p.click('button[aria-label="Language"]');
+  await p.click('button:has-text("البيانات")'); await p.click('button:has-text("إعادة إلى البيانات الأولية")');
+  ok(await p.locator('.dialog').count() === 2, 'confirm dialog opened');
+  await p.keyboard.press('Escape'); // cancel confirm
+  eq((await store(p)).students.length, 4, 'reset ran without confirm');
+  await p.click('button:has-text("إعادة إلى البيانات الأولية")'); await p.click('button:has-text("نعم، أعد الضبط")');
+  const s = await store(p);
+  eq([s.students.length, s.listings.length, s.lang, s.activeStudentId], [3, 7, 'ar', 's1']);
+  await reload(p); eq((await store(p)).students.length, 3);
+});
+test('N2: Export', 'Export JSON downloads skillbridge-data.json with students and listings', async p => {
+  await p.click('button:has-text("Data")');
+  const [dl] = await Promise.all([p.waitForEvent('download'), p.click('button:has-text("Export JSON")')]);
+  eq(dl.suggestedFilename(), 'skillbridge-data.json');
+  const j = JSON.parse(fs.readFileSync(await dl.path(), 'utf8'));
+  eq([j.students.length, j.listings.length], [3, 7]);
+});
+test('N2,Edge: Import bad JSON', 'bad JSON, wrong shape, bad enum: errors shown, nothing changes', async p => {
+  const before = JSON.stringify(await store(p));
+  await p.click('button:has-text("Data")');
+  for (const bad of ['{oops', '{"students":[]}', JSON.stringify({ students: [{ name: 'A', major: 'B', skills: [{ name: 'x', level: 'Expert' }] }], listings: [{ title: '' }] })]) {
+    await p.fill('#import-text', bad); await p.click('button:has-text("Import") >> nth=-1').catch(() => {});
+    await p.locator('.dialog >> button', { hasText: /^Import$/ }).click();
+    ok(await p.locator('.dialog .errors li').count() > 0, 'no errors shown for ' + bad);
+    eq(await p.locator('.dialog').count(), 1, 'confirm opened for invalid input');
+  }
+  ok((await p.textContent('.dialog .errors')).length > 10);
+  eq(JSON.stringify(await store(p)), before);
+});
+test('N2: Import valid', 'valid import (judge data) with confirm replaces data; scores match reference', async p => {
+  const data = { students: [{ name: 'Judge Student', major: 'Math', skills: [{ name: ' python ', level: 'Intermediate' }, { name: 'SQL', level: 'Beginner' }] }],
+    listings: [{ title: 'Judge Job', sector: 'Energy', location: 'Muscat', type: 'Job', skills: [{ name: 'Python', need: 'Essential', minLevel: 'Advanced' }, { name: 'SQL', need: 'Essential', minLevel: 'Intermediate' }, { name: 'Excel', need: 'Desirable', minLevel: 'Beginner' }] }] };
+  await p.click('button:has-text("Data")');
+  await p.fill('#import-text', JSON.stringify(data));
+  await p.locator('.dialog >> button', { hasText: /^Import$/ }).click();
+  await p.click('button:has-text("Yes, import")');
+  const c = await cards(p);
+  eq(c.map(x => [x.title, x.pct]), [['Judge Job', '40%']]); // PRD example A
+  eq(await p.$eval('header select', s => s.selectedOptions[0].textContent), 'Judge Student');
+  await reload(p); eq((await cards(p)).length, 1);
+});
+test('N3: Vision 2040 badge', 'badge on Energy, Logistics, Tourism listings only', async p => {
+  const v = await p.$$eval('.job', e => e.map(x => [x.querySelector('.job-title').textContent, !!x.querySelector('.badge-vision')]));
+  const withBadge = v.filter(x => x[1]).map(x => x[0]).sort();
+  eq(withBadge, ['Guest Services Trainee', 'Junior Data Analyst', 'Logistics Coordinator']);
+});
+test('Keyboard: dialogs', 'Esc closes, Tab stays inside, focus returns to opener', async p => {
+  await p.click('button:has-text("Data")');
+  const inside = async () => p.evaluate(() => !!document.activeElement.closest('.dialog'));
+  for (let i = 0; i < 12; i++) { await p.keyboard.press('Tab'); ok(await inside(), 'focus escaped on tab ' + i); }
+  for (let i = 0; i < 4; i++) { await p.keyboard.press('Shift+Tab'); ok(await inside(), 'focus escaped on shift-tab'); }
+  await p.keyboard.press('Escape');
+  eq(await p.locator('.dialog').count(), 0);
+  eq(await p.evaluate(() => document.activeElement.textContent), 'Data');
+  // nested: reset confirm closes first, then data dialog
+  await p.click('button:has-text("Data")'); await p.click('button:has-text("Reset to seed")');
+  eq(await p.locator('.dialog').count(), 2);
+  await p.keyboard.press('Escape'); eq(await p.locator('.dialog').count(), 1);
+  await p.keyboard.press('Escape'); eq(await p.locator('.dialog').count(), 0);
+});
+
 async function main() {
   const browser = await chromium.launch();
   let fail = 0;

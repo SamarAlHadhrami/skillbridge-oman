@@ -175,6 +175,7 @@ var SB = (typeof window !== 'undefined') ? (window.SB = window.SB || {}) : {};
       return { ok: false, errors: [{ code: 'shape_invalid' }] };
     }
     function add(list, item) { list.forEach(function (e) { errors.push({ code: e.code, row: e.row, item: item }); }); }
+    if (obj.students.length === 0) return { ok: false, errors: [{ code: 'shape_invalid' }] };
     obj.students.forEach(function (s, idx) {
       var item = 'students[' + idx + ']';
       if (!s || typeof s !== 'object') { errors.push({ code: 'shape_invalid', item: item }); return; }
