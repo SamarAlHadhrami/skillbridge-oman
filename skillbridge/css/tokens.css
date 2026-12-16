@@ -2,24 +2,24 @@
    Status colours keep their meaning: Met green, Below amber, Missing red. System fonts only (the demo runs offline). */
 :root {
   /* the one accent: cobalt blue */
-  --brand: #1F4FFF; --brand-deep: #14181F; --brand-hover: #173BD0; --brand-soft: #E8EEFF; --brand-tint: #E8EEFF; --brand-glow: #1F4FFF; --on-brand: #FFFFFF;
-  --tint: #E8EEFF;
+  --brand: #2563EB; --brand-deep: #111827; --brand-hover: #1D4ED8; --brand-soft: #EAF1FE; --brand-tint: #EAF1FE; --brand-glow: #2563EB; --on-brand: #FFFFFF;
+  --tint: #EAF1FE;
   /* paper, ink and borders */
-  --paper: #F6F3EF; --ink: #14181F; --ink-muted: #5B6270; --line: #DEDAD3;
-  --sand-50: #F6F3EF; --sand-100: #EFEBE5; --sand-200: #DEDAD3; --sand-300: #C9C4BA; --sand-500: #8A857A;
-  --bg: var(--paper); --surface: #FFFFFF; --surface-2: #EFEBE5; --border: var(--line); --border-strong: #C9C4BA;
+  --paper: #F8F9FA; --ink: #111827; --ink-muted: #5B6270; --line: #E4E4E7;
+  --sand-50: #F8F9FA; --sand-100: #F4F4F5; --sand-200: #E4E4E7; --sand-300: #D4D4D8; --sand-500: #8A857A;
+  --bg: var(--paper); --surface: #FFFFFF; --surface-2: #F4F4F5; --border: var(--line); --border-strong: #D4D4D8;
   --fg: var(--ink); --muted-fg: var(--ink-muted);
   /* highlights use the accent colour; Below keeps its own amber */
-  --accent: #1F4FFF; --accent-soft: #E8EEFF; --accent-fg: #173BD0; --gold: #1F4FFF; --gold-soft: #E8EEFF;
+  --accent: #2563EB; --accent-soft: #EAF1FE; --accent-fg: #1D4ED8; --gold: #2563EB; --gold-soft: #EAF1FE;
   --red: #B3261E; --red-soft: #FBE4E1;
   /* status */
-  --met: #136B35; --met-soft: #E3F3E8; --below: #8A4B00; --below-soft: #FBEBCB; --missing: #B3261E; --missing-soft: #FBE4E1;
+  --met: #047857; --met-soft: #E7F8F1; --below: #92500A; --below-soft: #FEF3E2; --missing: #B42318; --missing-soft: #FDECEB;
   /* semantic aliases used by components */
   --primary: var(--brand); --primary-fg: var(--on-brand); --primary-soft: var(--brand-soft); --muted: var(--surface-2);
-  --ring: #1F4FFF;
+  --ring: #2563EB;
 
   /* type scale: system fonts, Arabic falls back to Segoe UI / Tahoma / Noto Sans Arabic */
-  --font: system-ui, -apple-system, "Segoe UI", "Noto Sans Arabic", Tahoma, "Helvetica Neue", Arial, sans-serif;
+  --font: "Inter", "Plus Jakarta Sans", system-ui, -apple-system, "Segoe UI", "Noto Sans Arabic", Tahoma, "Helvetica Neue", Arial, sans-serif;
   --fs-xs: 12px; --fs-sm: 13px; --fs-base: 15px; --fs-md: 17px; --fs-lg: 20px; --fs-xl: 28px; --fs-2xl: 36px; --fs-hero: clamp(36px, 6.4vw, 64px);
   --lh: 1.55; --tracking-head: -0.02em;
 
@@ -27,9 +27,9 @@
   --s-1: 4px; --s-2: 8px; --s-3: 12px; --s-4: 16px; --s-5: 24px; --s-6: 32px; --s-7: 48px; --s-8: 72px;
 
   /* shape and depth: 8px corners, flat, thin borders */
-  --radius-sm: 6px; --radius: 8px; --radius-lg: 8px; --radius-pill: 999px;
-  --shadow-1: none; --shadow-2: none; --shadow-3: 0 12px 32px rgba(20, 24, 31, .12);
+  --radius-sm: 8px; --radius: 12px; --radius-lg: 12px; --radius-pill: 999px;
+  --shadow-1: none; --shadow-2: none; --shadow-3: 0 16px 40px -16px rgba(17, 24, 39, .28); --shadow-hover: 0 1px 2px rgba(17, 24, 39, .05);
 
   /* motion: subtle, 150 to 200 ms */
-  --ease: ease-out; --dur-1: 150ms; --dur-2: 180ms; --dur-3: 200ms; --dur-page: 200ms;
+  --ease: cubic-bezier(.22, 1, .36, 1); --dur-1: 150ms; --dur-2: 180ms; --dur-3: 200ms; --dur-page: 200ms;
 }
