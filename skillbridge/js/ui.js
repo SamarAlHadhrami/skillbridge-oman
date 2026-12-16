@@ -294,8 +294,11 @@ var SB = (typeof window !== 'undefined') ? (window.SB = window.SB || {}) : {};
     var box = el('input', { class: 'input', type: 'search', maxlength: '80', value: f.q, placeholder: T('filter.placeholder'), 'aria-label': T('filter.search'),
       oninput: function (e) { f.q = e.target.value; fill(); } });
     fill();
+    var all = SB.scoring.rankListings(ctx.state.listings, ctx.student), appsCount = Object.keys(ctx.S.apps || {}).length;
+    function stat(v, label) { return el('div', { class: 'stat-card' }, [el('strong', { class: 'stat-value' }, ltr(String(v))), el('span', { class: 'muted small' }, label)]); }
     return el('section', null, [
       el('h2', { class: 'section-title' }, T('matches.title')),
+      el('div', { class: 'stat-row' }, [stat(all.length ? all[0].score.pct + '%' : '0%', T('stat.best')), stat(all.filter(function (x) { return x.score.pct >= 70; }).length, T('stat.over70')), stat(appsCount, T('stat.applied'))]),
       el('div', { class: 'filters' }, [
         field(T('filter.search'), box, 'grow'),
         field(T('filter.sector'), select(sectorOpts, f.sector, function (e) { f.sector = e.target.value; fill(); }, T('filter.sector'))),
