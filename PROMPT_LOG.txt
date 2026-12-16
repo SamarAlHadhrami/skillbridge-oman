@@ -1,7 +1,7 @@
 SKILLBRIDGE OMAN: WHAT-IF LAB - PROMPT LOG
 Prompt Spark 2026, Challenge B
 
-Three of the prompts we gave the AI assistant while building the app. The prompt texts are real, taken from our session and shortened where marked [...]. "What was fixed" comes from PROMPT_LOG_NOTES.md, PROGRESS.md and the git history.
+Five of the prompts we gave the AI assistant while building the app. The prompt texts are real, taken from our session and shortened where marked [...]. "What was fixed" comes from PROMPT_LOG_NOTES.md, PROGRESS.md and the git history.
 
 
 =====================================================================
@@ -66,6 +66,39 @@ WHAT WE FIXED AFTERWARDS:
 1. The first PDF test failed: only "Python" came back. The AI first suspected the skill finder, then printed the raw text and saw that the test PDF put the whole CV on one line that ran off the page. Fix: the test helper now wraps long lines.
 2. Three older tests broke because new students now land on the CV page: the register helper now clicks Skip, the click-every-button test skips "Import from CV", and one test waits for the duplicate-email message instead of reading it too early.
 3. The server cut the connection when a file was too large, so the browser never saw the 413 answer. Fix: the server keeps reading, throws the data away, and answers 413.
+
+
+=====================================================================
+PROMPT 4: Hiring flow (apply, shortlist, accept)
+=====================================================================
+
+PROMPT (shortened):
+"Work on a new branch v2-employer from main. Time limit about 25 minutes. Build a simple hiring flow. Safe database migration (existing data kept): job status open/closed and an applications table. Student: an Apply button on each match, then a status (Applied, Shortlisted, Accepted, Rejected). Employer: Post a job, My jobs, a job screen with applicants ranked by match score and a Shortlist button, a Shortlisted screen with Accept, and Closed jobs. Accepting one applicant rejects the others and closes the job. Do not change js/scoring.js. Add API and Playwright tests [...]. Reply briefly and avoid extra steps."
+
+WHAT THE AI PRODUCED:
+The listings status and applications table with a migration, the apply / shortlist / accept routes (accept runs in one transaction), js/employer.js with the new screens, the student Apply control, seeded applications for the demo, and an "Employer flow" test.
+
+WHAT WE FIXED AFTERWARDS:
+1. After Accept, the page showed a loading skeleton forever. The data reload was not chained to the redraw. Fix: reload the data, then redraw.
+2. Older tests expected the job list on the Post screen, which moved to My jobs. The tests now open My jobs first, and the Arabic search test checks the header for the company name.
+3. The new "Applied" chip stretched into a tall oval inside the card. Fix: align the card actions to the centre.
+
+
+=====================================================================
+PROMPT 5: Small follow-ups (My applications, Career hub, nicer cards)
+=====================================================================
+
+PROMPTS (shortened, sent one at a time):
+a) "add my applications in the job seeker, just to withdraw and also just simple statuses"
+b) "replace the Top 3 tab with a career hub where I can see skills in demand, the top 3 skills to learn, and the other skills to learn like a simple roadmap, plus all the skills for each job, so they can see everything they have to learn to get better matches. Quickly."
+c) "make the match cards look nicer, quickly" and "add the same dashboard look inside the app, quickly"
+
+WHAT THE AI PRODUCED:
+An Applications tab with a Withdraw button (asks first, only while the job is open) and a server route that only lets a student withdraw their own application. A Career hub tab with the Top 3 cards, a skills-in-demand list, a numbered roadmap, and a block per job listing every skill with Met / Below / Missing. Colour-coded match cards, stat cards on Matches, and a side menu on wide screens.
+
+WHAT WE FIXED AFTERWARDS:
+1. The new test failed: after applying, the Applications tab still showed 2 rows instead of 3. The Apply action only updated the button, not the application list. Fix: reload the data after a successful apply.
+2. Five tabs did not fit the phone tab bar, which was set to four equal columns. Fix: let the bar size its columns from the number of tabs.
 
 
 =====================================================================

@@ -105,5 +105,8 @@ None. See BLOCKERS.md.
 - Numbers and formulas inside Arabic text are wrapped in `<bdi dir="ltr">` so they read correctly.
 - e2e tools live only in tests/e2e (own package.json); the app itself has no dependencies.
 
+- Student tabs: Matches, Profile, What-If, Career hub (top 3, skills in demand, roadmap, skills per job), Applications (status and withdraw).
+- Look: cobalt blue on light grey, 12px corners, thin borders; match cards coloured by match level; stat cards on Matches; side menu from 1100px wide.
+
 ## Next step
 None.
