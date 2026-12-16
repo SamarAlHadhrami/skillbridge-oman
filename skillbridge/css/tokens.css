@@ -1,0 +1,34 @@
+/* Design tokens: calm Oman-inspired palette (deep green, warm sand, one warm accent; red and white used sparingly) */
+:root {
+  /* brand greens */
+  --brand: #0F5C4D; --brand-deep: #0A3F35; --brand-hover: #0C4C40; --brand-soft: #CFE8DF; --brand-tint: #E7F3EE; --on-brand: #FFFFFF;
+  /* warm sand neutrals */
+  --sand-50: #FBF8F2; --sand-100: #F4EFE3; --sand-200: #E6DDC8; --sand-300: #CFC3A6; --sand-500: #8A7F66;
+  --bg: var(--sand-50); --surface: #FFFFFF; --surface-2: var(--sand-100); --border: var(--sand-200); --border-strong: var(--sand-300);
+  --fg: #1F1D18; --muted-fg: #655F50;
+  /* accent (frankincense gold) and flag red */
+  --accent: #A85A00; --accent-soft: #FBE9CC; --accent-fg: #7A4100;
+  --red: #B3261E; --red-soft: #FBE4E1;
+  /* status */
+  --met: #136B35; --met-soft: #DDF3E4; --below: #8A4B00; --below-soft: #FCEBCB; --missing: #B3261E; --missing-soft: #FBE4E1;
+  /* semantic aliases used by components */
+  --primary: var(--brand); --primary-fg: var(--on-brand); --primary-soft: var(--brand-soft); --muted: var(--surface-2);
+  --ring: #1B7F6B;
+
+  /* type scale (system fonts, work offline; Arabic falls back to Segoe UI / Tahoma / Noto Sans Arabic) */
+  --font: "Segoe UI", system-ui, -apple-system, "Noto Sans Arabic", Tahoma, "Helvetica Neue", Arial, sans-serif;
+  --fs-xs: 12px; --fs-sm: 13px; --fs-base: 15px; --fs-md: 17px; --fs-lg: 20px; --fs-xl: 26px; --fs-2xl: 34px; --fs-hero: clamp(30px, 5.2vw, 48px);
+  --lh: 1.55;
+
+  /* spacing scale */
+  --s-1: 4px; --s-2: 8px; --s-3: 12px; --s-4: 16px; --s-5: 24px; --s-6: 32px; --s-7: 48px; --s-8: 72px;
+
+  /* shape and depth */
+  --radius-sm: 8px; --radius: 12px; --radius-lg: 20px; --radius-pill: 999px;
+  --shadow-1: 0 1px 2px rgba(31, 29, 24, .06), 0 1px 3px rgba(31, 29, 24, .08);
+  --shadow-2: 0 6px 18px rgba(31, 29, 24, .10), 0 2px 6px rgba(31, 29, 24, .06);
+  --shadow-3: 0 20px 48px rgba(10, 63, 53, .22);
+
+  /* motion */
+  --ease: cubic-bezier(.2, .8, .2, 1); --dur-1: 120ms; --dur-2: 220ms; --dur-3: 380ms;
+}
