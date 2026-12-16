@@ -447,6 +447,156 @@ test('Keyboard: dialogs', 'Esc closes, Tab stays inside, focus returns to opener
   await p.keyboard.press('Escape'); eq(await p.locator('.dialog').count(), 0);
 });
 
+// ---------- Phase 8 ----------
+// Independent reference used by the judge simulation (integer remainder rounding, separate from the app)
+function refPct(listing, student) {
+  const lv = { Beginner: 1, Intermediate: 2, Advanced: 3 }, key = n => n.trim().split(/\s+/).join(' ').toLowerCase();
+  const have = {}; student.skills.forEach(s => { have[key(s.name)] = Math.max(have[key(s.name)] || 0, lv[s.level]); });
+  let e = 0, t = 0;
+  listing.skills.forEach(r => { const w = r.need === 'Essential' ? 2 : 1, h = have[key(r.name)] || 0; t += 2 * w; e += h === 0 ? 0 : h >= lv[r.minLevel] ? 2 * w : w; });
+  if (!t) return 0;
+  const q = Math.floor(100 * e / t), rem = 100 * e - q * t; return 2 * rem >= t ? q + 1 : q;
+}
+function refTop(listings, student) {
+  const lv = { Beginner: 1, Intermediate: 2, Advanced: 3 }, key = n => n.trim().split(/\s+/).join(' ').toLowerCase();
+  const have = {}; student.skills.forEach(s => { have[key(s.name)] = Math.max(have[key(s.name)] || 0, lv[s.level]); });
+  const g = {};
+  listings.forEach(l => l.skills.forEach(r => { const k = key(r.name), w = r.need === 'Essential' ? 2 : 1, h = have[k] || 0, x = h >= lv[r.minLevel] ? 0 : h === 0 ? w : w / 2; g[k] = g[k] || { g: 0, n: 0 }; if (x > 0) { g[k].g += x; g[k].n++; } }));
+  return Object.keys(g).filter(k => g[k].g > 0).sort((a, b) => g[b].g - g[a].g || g[b].n - g[a].n || (a < b ? -1 : 1)).slice(0, 3);
+}
+test('Judge simulation', 'new student with 3 custom skills + new listing with messy custom skills: UI % and Top 3 match the reference', async p => {
+  await tab(p, 'profile');
+  await p.fill('#ns-name', 'Judge Jane'); await p.fill('#ns-major', 'Marine Biology'); await p.click('button:has-text("Add student")');
+  for (const [n, l] of [['  Marine   Surveying ', 'Advanced'], ['pYtHoN', 'Beginner'], ['Drone Piloting', 'Intermediate']]) {
+    await p.fill('#pf-skill', n); await p.selectOption('.card:has(#pf-skill) .row select', l); await p.click('button:has-text("Add skill")');
+  }
+  await tab(p, 'employer');
+  await p.locator('.card label:has-text("Title") input').fill('Reef Surveyor');
+  await p.locator('.card input[list="dl-sectors"]').fill('Tourism'); await p.locator('.card input[list="dl-locations"]').fill('Salalah');
+  await p.locator('.card select').first().selectOption('Internship');
+  const rows = [[' marine surveying', 'Essential', 'Intermediate'], ['PYTHON  ', 'Essential', 'Intermediate'], ['drone   piloting', 'Desirable', 'Advanced'], ['Boat Licence', 'Desirable', 'Beginner']];
+  await p.locator('.skill-form-row input').nth(0).fill(rows[0][0]); await p.locator('.skill-form-row select').nth(0).selectOption(rows[0][1]); await p.locator('.skill-form-row select').nth(1).selectOption(rows[0][2]);
+  for (let i = 1; i < rows.length; i++) {
+    await p.click('button:has-text("Add skill") >> nth=-1');
+    await p.locator('.skill-form-row input').nth(i).fill(rows[i][0]);
+    await p.locator('.skill-form-row').nth(i).locator('select').nth(0).selectOption(rows[i][1]);
+    await p.locator('.skill-form-row').nth(i).locator('select').nth(1).selectOption(rows[i][2]);
+  }
+  await p.click('button:has-text("Add listing")');
+  const st = await store(p), me = st.students.find(s => s.name === 'Judge Jane');
+  const shown = await cards(p);
+  eq(shown.length, 8);
+  for (const l of st.listings) eq(shown.find(x => x.id === l.id).pct, refPct(l, me) + '%', 'pct for ' + l.title);
+  const pcts = shown.map(x => parseInt(x.pct)); eq(pcts, pcts.slice().sort((a, b) => b - a), 'not sorted');
+  await tab(p, 'top3');
+  const keys = (await topCards(p)).map(x => x.skill.trim().split(/\s+/).join(' ').toLowerCase());
+  eq(keys, refTop(st.listings, me).map(k => k), 'Top 3 differs');
+  await reload(p); eq((await store(p)).students.length, 4);
+});
+test('Reference via UI', 'all 3 seed students: every displayed % equals the independent reference', async p => {
+  const st = await store(p);
+  for (const s of st.students) {
+    await selectStudent(p, s.id);
+    const shown = await cards(p);
+    for (const l of st.listings) eq(shown.find(x => x.id === l.id).pct, refPct(l, s) + '%', s.name + ' ' + l.title);
+    await tab(p, 'top3'); await tab(p, 'matches');
+  }
+});
+test('Challenge: scoring rules', 'Essential=2, Desirable=1; full/half/zero through the UI (PRD example A, B-like, C)', async p => {
+  // import a precise scenario: Python=Int, SQL=Beg vs job from PRD A => 40%; and 3/8 => 38%
+  const data = { students: [{ name: 'Rule Check', major: 'X', skills: [{ name: 'Python', level: 'Intermediate' }, { name: 'SQL', level: 'Beginner' }] }],
+    listings: [
+      { id: 'a', title: 'A Example', sector: 'Energy', location: 'Muscat', type: 'Job', skills: [{ name: 'Python', need: 'Essential', minLevel: 'Advanced' }, { name: 'SQL', need: 'Essential', minLevel: 'Intermediate' }, { name: 'Excel', need: 'Desirable', minLevel: 'Beginner' }] },
+      { id: 'c', title: 'C Example', sector: 'Retail', location: 'Sohar', type: 'Job', skills: [{ name: 'Python', need: 'Essential', minLevel: 'Advanced' }, { name: 'SQL', need: 'Essential', minLevel: 'Beginner' }, { name: 'Excel', need: 'Essential', minLevel: 'Beginner' }, { name: 'Power BI', need: 'Desirable', minLevel: 'Beginner' }, { name: 'Teamwork', need: 'Desirable', minLevel: 'Beginner' }] }
+    ] };
+  await p.click('button:has-text("Data")'); await p.fill('#import-text', JSON.stringify(data));
+  await p.locator('.dialog >> button', { hasText: /^Import$/ }).click(); await p.click('button:has-text("Yes, import")');
+  const c = await cards(p);
+  // A: Python below(1)+SQL below(1)+Excel missing(0) = 2/5 = 40%.  C: Python below 1 + SQL full 2 + Excel 0 + 0 + 0 = 3/8 = 37.5 -> 38
+  eq(c.map(x => [x.title, x.pct, x.pts]), [['A Example', '40%', '2 / 5 pts'], ['C Example', '38%', '3 / 8 pts']]);
+  await p.locator('.job', { hasText: 'A Example' }).locator('button:has-text("Show math")').click();
+  const txt = await p.textContent('.job:has-text("A Example") .drawer');
+  ok(txt.includes('1 / 2') && txt.includes('0 / 1'), 'half / zero points visible: ' + txt);
+});
+test('Edge: duplicate skills case', 'same skill in different case/spaces never creates a duplicate row', async p => {
+  await tab(p, 'profile');
+  const n0 = await p.locator('.skill-row').count();
+  for (const v of ['PYTHON', ' python', 'Python  ']) { await p.fill('#pf-skill', v); await p.click('button:has-text("Add skill")'); }
+  eq(await p.locator('.skill-row').count(), n0);
+});
+test('Persistence: every change kind', 'profile edit, new student, new listing, language, what-if Save all survive reload; Reset restores seed', async p => {
+  await tab(p, 'profile'); await p.fill('#pf-skill', 'Welding'); await p.click('button:has-text("Add skill")');
+  await p.fill('#ns-name', 'Pers Test'); await p.fill('#ns-major', 'M'); await p.click('button:has-text("Add student")');
+  await tab(p, 'whatif'); await wiApply(p, 'Welding', 'Beginner'); await p.click('button:has-text("Save to profile")');
+  await p.click('button[aria-label="Language"]');
+  await reload(p);
+  const s = await store(p);
+  eq([s.students.length, s.lang, s.students[3].skills.length, s.students[0].skills.some(k => k.name === 'Welding')], [4, 'ar', 1, true]);
+  await p.click('button:has-text("البيانات")'); await p.click('button:has-text("إعادة إلى")'); await p.click('button:has-text("نعم، أعد")');
+  const r = await store(p); eq([r.students.length, r.students[0].skills.length, r.lang], [3, 7, 'ar']);
+});
+test('Edge: storage blocked', 'app still works and shows the banner when localStorage throws', async p => {
+  const ctx = await p.ctx.browser().newContext();
+  const q = await ctx.newPage(); q.errs = [];
+  q.on('pageerror', e => q.errs.push(e.message));
+  await q.addInitScript(() => { Object.defineProperty(window, 'localStorage', { get() { throw new Error('blocked'); } }); });
+  await q.goto(URL);
+  eq((await cards(q)).length, 7);
+  ok(await q.isVisible('.banner'), 'banner'); eq(q.errs, []);
+  await ctx.close();
+});
+test('Crawler EN+AR', 'click every button and tab in EN and AR, no errors and no dead ends', async p => {
+  for (const lang of ['en', 'ar']) {
+    if (lang === 'ar') await p.click('button[aria-label="Language"]');
+    for (const k of ['matches', 'profile', 'whatif', 'top3', 'employer']) {
+      await tab(p, k);
+      const n = await p.locator('main button').count();
+      for (let i = 0; i < n; i++) {
+        const b = p.locator('main button').nth(i);
+        if (await b.isVisible() && await b.isEnabled()) await b.click();
+        while (await p.locator('.dialog').count()) await p.keyboard.press('Escape');
+        await tab(p, k); // re-render may have reset the view; make sure tab still responds
+        if ((await p.locator('main button').count()) < n && k !== 'profile' && k !== 'whatif' && k !== 'employer') break;
+      }
+      ok(await p.locator('main').isVisible());
+    }
+    // header buttons
+    await p.click('header button:has-text("' + (lang === 'en' ? 'Data' : 'البيانات') + '")');
+    const nb = await p.locator('.dialog button').count();
+    for (let i = 0; i < nb; i++) { await p.locator('.dialog button').nth(i).click().catch(() => {}); while (await p.locator('.dialog').count() > 1) await p.keyboard.press('Escape'); if (!(await p.locator('.dialog').count())) { await p.click('header button:has-text("' + (lang === 'en' ? 'Data' : 'البيانات') + '")'); } }
+    while (await p.locator('.dialog').count()) await p.keyboard.press('Escape');
+    for (const o of await p.$$eval('header select option', e => e.map(x => x.value))) await selectStudent(p, o);
+  }
+});
+test('Layout', 'no horizontal overflow on any tab at 390px in EN and AR', async p => {
+  await p.setViewportSize({ width: 390, height: 800 });
+  for (const lang of ['en', 'ar']) {
+    if (lang === 'ar') await p.click('button[aria-label="Language"]');
+    for (const k of ['matches', 'profile', 'whatif', 'top3', 'employer']) {
+      await tab(p, k);
+      eq(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, k + ' ' + lang + ' overflow');
+    }
+  }
+});
+test('Screenshots', 'screenshots of every tab, EN/AR, 1280 and 390 wide', async p => {
+  for (const w of [1280, 390]) {
+    await p.setViewportSize({ width: w, height: 900 });
+    for (const lang of ['en', 'ar']) {
+      await p.evaluate(l => { const s = JSON.parse(localStorage.getItem('skillbridge.v1')); s.lang = l; localStorage.setItem('skillbridge.v1', JSON.stringify(s)); }, lang);
+      await p.reload();
+      for (const k of ['matches', 'profile', 'whatif', 'top3', 'employer']) {
+        await tab(p, k);
+        if (k === 'whatif') { await p.fill('#wi-skill', 'Communication'); await p.click('.card:has(#wi-skill) .row button'); }
+        if (k === 'matches') await p.locator('.job').nth(4).locator('button').nth(1).click();
+        await p.screenshot({ path: path.join(SHOTS, `${k}-${lang}-${w}.png`), fullPage: true });
+      }
+      await tab(p, 'matches'); await p.locator('.job').first().locator('button').first().click();
+      await p.screenshot({ path: path.join(SHOTS, `gap-${lang}-${w}.png`) }); await p.keyboard.press('Escape');
+      await p.click('header button >> nth=-1'); await p.screenshot({ path: path.join(SHOTS, `data-${lang}-${w}.png`) }); await p.keyboard.press('Escape');
+    }
+  }
+});
+
 async function main() {
   const browser = await chromium.launch();
   let fail = 0;

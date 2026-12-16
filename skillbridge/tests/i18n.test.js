@@ -15,7 +15,7 @@ test('no empty translations', function () {
 });
 test('t() fills params and falls back to key', function () {
   i18n.setLang('en');
-  eq(i18n.t('matches.points', { earned: 4.5, total: 8 }), '4.5 / 8 pts');
+  eq(i18n.t('top3.gain', { pts: 4.5, n: 2 }), '+4.5 pts across 2 listings');
   eq(i18n.t('no.such.key'), 'no.such.key');
 });
 test('setLang ar switches text and labels; unknown stays as typed', function () {

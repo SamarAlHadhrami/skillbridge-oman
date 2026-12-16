@@ -90,6 +90,9 @@ var SB = (typeof window !== 'undefined') ? (window.SB = window.SB || {}) : {};
   function T(k, p) { return SB.i18n.t(k, p); }
   function L(kind, v) { return SB.i18n.label(kind, v); }
 
+  // Keep numbers/formulas left-to-right inside Arabic text
+  function ltr(text) { return el('bdi', { dir: 'ltr' }, text); }
+
   // Label + control wrapper
   function field(labelText, control, extra) {
     return el('label', { class: 'field' + (extra ? ' ' + extra : '') }, [el('span', { class: 'field-label' }, labelText), control]);
@@ -136,11 +139,12 @@ var SB = (typeof window !== 'undefined') ? (window.SB = window.SB || {}) : {};
       return el('tr', null, [
         el('td', null, L('skill', r.name)), el('td', null, T('need.' + r.need)), el('td', null, T('level.' + r.minLevel)),
         el('td', null, r.studentLevel ? T('level.' + r.studentLevel) : T('math.dash')),
-        el('td', { class: 'num' }, pts(r.earnedHp) + ' / ' + pts(r.fullHp))
+        el('td', { class: 'num' }, ltr(pts(r.earnedHp) + ' / ' + pts(r.fullHp)))
       ]);
     });
     var half = SB.scoring.isHalfPct(score.earnedHp, score.totalHp);
-    var line = T('math.total', { earned: pts(score.earnedHp), total: pts(score.totalHp), exact: SB.scoring.exactPctText(score.earnedHp, score.totalHp), pct: score.pct }) + (half ? ' ' + T('math.halfUp') : '');
+    var formula = T('math.formula', { earned: pts(score.earnedHp), total: pts(score.totalHp), exact: SB.scoring.exactPctText(score.earnedHp, score.totalHp), pct: score.pct });
+    var line = [T('math.total', { earned: pts(score.earnedHp), total: pts(score.totalHp) }) + ' ', ltr(formula), half ? ' ' + T('math.halfUp') : ''];
     return el('div', { class: 'drawer' }, [
       el('div', { class: 'table-wrap' }, el('table', { class: 'table' }, [
         el('thead', null, el('tr', null, ['math.skill', 'math.need', 'math.required', 'math.yours', 'math.points'].map(function (k) { return el('th', null, T(k)); }))),
@@ -185,7 +189,7 @@ var SB = (typeof window !== 'undefined') ? (window.SB = window.SB || {}) : {};
       ]),
       el('div', { class: 'bar', role: 'progressbar', 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': String(s.pct) },
         el('div', { class: 'bar-fill', style: 'width:' + s.pct + '%' })),
-      el('p', { class: 'muted small' }, T('matches.points', { earned: pts(s.earnedHp), total: pts(s.totalHp) })),
+      el('p', { class: 'muted small' }, [ltr(pts(s.earnedHp) + ' / ' + pts(s.totalHp)), ' ' + T('matches.pts')]),
       el('div', { class: 'card-actions' }, [
         el('button', { class: 'btn btn-outline', type: 'button', onclick: function () { gapDialog(item); } }, T('gap.button')),
         el('button', { class: 'btn btn-outline', type: 'button', 'aria-expanded': String(open),
@@ -349,8 +353,8 @@ var SB = (typeof window !== 'undefined') ? (window.SB = window.SB || {}) : {};
       var rankTxt = dr > 0 ? '\u2191 ' + T('whatif.up', { n: dr }) : dr < 0 ? '\u2193 ' + T('whatif.down', { n: -dr }) : '= ' + T('whatif.same');
       return el('tr', { 'data-id': x.listing.id }, [
         el('td', null, SB.i18n.listingTitle(x.listing)),
-        el('td', { class: 'num' }, [m.basePct + '% -> ' + m.nextPct + '% ', el('span', { class: 'chip ' + (dp > 0 ? 'chip-met' : dp < 0 ? 'chip-missing' : 'chip-neutral') }, (dp > 0 ? '+' : '') + dp)]),
-        el('td', { class: 'num rank-move' }, '#' + m.baseRank + ' -> #' + m.nextRank + '  ' + rankTxt)
+        el('td', { class: 'num' }, [ltr(m.basePct + '% -> ' + m.nextPct + '%'), ' ', el('span', { class: 'chip ' + (dp > 0 ? 'chip-met' : dp < 0 ? 'chip-missing' : 'chip-neutral') }, ltr((dp > 0 ? '+' : '') + dp))]),
+        el('td', { class: 'num rank-move' }, [ltr('#' + m.baseRank + ' -> #' + m.nextRank), '  ' + rankTxt])
       ]);
     });
     return el('section', { class: 'stack' }, [
