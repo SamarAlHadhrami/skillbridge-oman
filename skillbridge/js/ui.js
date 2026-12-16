@@ -170,8 +170,8 @@ var SB = (typeof window !== 'undefined') ? (window.SB = window.SB || {}) : {};
 
   // Gap report dialog: Met / Below level / Missing, each with a count, plus an expandable course list
   var GAP_ICON = { met: 'check', below: 'trendUp', missing: 'x' };
-  function courseList(rows) {
-    return el('div', { class: 'gap-courses', id: 'gap-courses' }, rows.map(function (r) {
+  function courseList(rows, id) {
+    return el('div', { class: 'gap-courses', id: id || 'gap-courses' }, rows.map(function (r) {
       var found = SB.courses.forSkill(r.name, 2).filter(function (c) { return /^https:\/\//i.test(c.link); });
       return el('section', { class: 'gap-course-skill' }, [
         el('h4', null, L('skill', r.name)),
@@ -473,6 +473,6 @@ var SB = (typeof window !== 'undefined') ? (window.SB = window.SB || {}) : {};
     ]);
   }
 
-  SB.ui = { gapDialog: gapDialog, mathDrawer: mathDrawer, skeleton: skeleton, emptyState: emptyState, reduced: reduced, leave: leave, whatif: whatif, top3: top3, el: el, toast: toast, dialog: dialog, confirmDialog: confirmDialog, matches: matches, profile: profile, employer: employer, T: T, L: L, field: field, select: select, bound: bound, errorList: errorList, pts: pts, levelOptions: levelOptions, skillDatalist: skillDatalist };
+  SB.ui = { courseList: courseList, gapDialog: gapDialog, mathDrawer: mathDrawer, skeleton: skeleton, emptyState: emptyState, reduced: reduced, leave: leave, whatif: whatif, top3: top3, el: el, toast: toast, dialog: dialog, confirmDialog: confirmDialog, matches: matches, profile: profile, employer: employer, T: T, L: L, field: field, select: select, bound: bound, errorList: errorList, pts: pts, levelOptions: levelOptions, skillDatalist: skillDatalist };
 })();
 if (typeof module !== 'undefined' && module.exports) module.exports = SB.ui;

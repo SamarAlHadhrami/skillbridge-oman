@@ -48,20 +48,29 @@
     return section(T('hub.roadTitle'), T('hub.roadNote'), steps.length ? el('ol', { class: 'road-list' }, steps) : el('p', { class: 'muted' }, T('hub.roadEmpty')), 'hub-roadmap');
   }
 
-  // Each listing with all of its skills and the student's status on each
+  // Each listing with only the skills the student does not meet yet, and a button for recommended courses
   function perJobBlock(ctx) {
     var ranked = SB.scoring.rankListings(ctx.state.listings, ctx.student);
     var items = ranked.map(function (x) {
-      var rows = x.score.rows, met = rows.filter(function (r) { return r.status === 'met'; }).length;
-      return el('details', { class: 'card hub-job', 'data-job': x.listing.id }, [
-        el('summary', null, [el('span', { class: 'hub-job-title' }, SB.i18n.listingTitle(x.listing)),
-          el('span', { class: 'muted small' }, T('hub.metOf', { met: met, n: rows.length })), el('span', { class: 'chip' }, x.score.pct + '%')]),
-        el('ul', { class: 'hub-skill-list' }, rows.map(function (r) {
-          var detail = r.status === 'met' ? T('gap.requiredLevel', { level: T('level.' + r.minLevel) }) : T('gap.needs', { have: r.studentLevel ? T('level.' + r.studentLevel) : T('gap.notHave'), need: T('level.' + r.minLevel) });
+      var lacking = x.score.rows.filter(function (r) { return r.status !== 'met'; }), panel = null, btn = null, shown = false;
+      var body = lacking.length ? [
+        el('ul', { class: 'hub-skill-list' }, lacking.map(function (r) {
+          var detail = T('gap.needs', { have: r.studentLevel ? T('level.' + r.studentLevel) : T('gap.notHave'), need: T('level.' + r.minLevel) });
           return el('li', { class: 'hub-skill', 'data-status': r.status }, [el('span', { class: 'chip status-chip chip-' + r.status }, T('status.' + r.status)),
             el('span', { class: 'hub-skill-name' }, [el('strong', null, L('skill', r.name)), el('span', { class: 'muted small' }, ' ' + detail)]),
             el('span', { class: 'badge badge-' + r.need }, T('need.' + r.need))]);
-        }))]);
+        })),
+        btn = el('button', { class: 'btn btn-outline hub-courses-btn', type: 'button', 'aria-expanded': 'false', onclick: function () {
+          shown = !shown;
+          if (shown && !panel) { panel = SB.ui.courseList(lacking, 'hub-courses-' + x.listing.id); btn.parentNode.insertBefore(panel, btn.nextSibling); }
+          if (panel) panel.hidden = !shown;
+          btn.setAttribute('aria-expanded', String(shown)); btn.firstChild.textContent = shown ? T('gap.hideCourses') : T('gap.showCourses');
+        } }, el('span', null, T('gap.showCourses')))
+      ] : [el('p', { class: 'muted small' }, T('hub.allMet'))];
+      return el('details', { class: 'card hub-job', 'data-job': x.listing.id }, [
+        el('summary', null, [el('span', { class: 'hub-job-title' }, SB.i18n.listingTitle(x.listing)),
+          el('span', { class: 'muted small' }, lacking.length ? T('hub.toLearn', { n: lacking.length }) : T('hub.noneToLearn')), el('span', { class: 'chip' }, x.score.pct + '%')]),
+        el('div', { class: 'stack-sm' }, body)]);
     });
     return section(T('hub.jobsTitle'), T('hub.jobsNote'), items.length ? el('div', { class: 'stack-sm' }, items) : SB.ui.emptyState(T('hub.noListings')), 'hub-jobs');
   }

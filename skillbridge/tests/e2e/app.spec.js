@@ -736,8 +736,11 @@ test('Career hub', 'tab shows Top 3, skills in demand, roadmap and every skill p
   eq(await p.$eval('.demand-row', r => r.querySelector('strong').textContent), 'English', 'most asked skill first');
   ok((await p.$$eval('.road-step', r => r.length)) >= 1, 'roadmap steps');
   eq(await p.$$eval('.hub-job', r => r.length), 7, 'one block per listing');
-  await p.click('.hub-job summary'); ok((await p.$$eval('.hub-job[open] .hub-skill', r => r.length)) >= 2, 'skills listed');
-  ok((await p.$$eval('.hub-job[open] .hub-skill[data-status]', r => r.map(x => x.dataset.status))).every(x => ['met', 'below', 'missing'].includes(x)));
+  eq(await p.$$eval('.hub-job:first-of-type .hub-skill', r => r.length), 0, 'a fully met job lists nothing to learn');
+  await p.click('.hub-job:nth-of-type(2) summary'); ok((await p.$$eval('.hub-job[open] .hub-skill', r => r.length)) >= 2, 'not-met skills listed');
+  ok((await p.$$eval('.hub-job[open] .hub-skill', r => r.map(x => x.dataset.status))).every(x => x === 'below' || x === 'missing'), 'met skills are not listed');
+  await p.click('.hub-job[open] .hub-courses-btn'); await p.waitForSelector('.hub-job[open] .gap-courses:not([hidden])');
+  eq(await p.getAttribute('.hub-job[open] .hub-courses-btn', 'aria-expanded'), 'true');
   await p.setViewportSize({ width: 390, height: 800 });
   eq(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, 'no overflow');
   await p.setViewportSize({ width: 1280, height: 800 });
