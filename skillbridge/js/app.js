@@ -7,7 +7,8 @@
   var S = { me: null, demo: true, students: [], listings: [], loaded: false, viewId: null, booted: false, loading: false };
   var lang = readLang();
   var lastRouteKey = null, lastIndicator = null;
-  var ui = { tab: 'matches', filters: { q: '', sector: '', type: '', omanisation: false }, fields: {}, errors: {}, math: {}, highlightId: null, changes: [],
+  function freshCv() { return { stage: 'input', text: '', name: '', major: '', rows: [], found: 0, errors: null, busy: false }; }
+  var ui = { cv: freshCv(), tab: 'matches', filters: { q: '', sector: '', type: '', omanisation: false }, fields: {}, errors: {}, math: {}, highlightId: null, changes: [],
     employer: freshEmployer(), auth: {}, authErrors: [], regRole: 'student', lastScored: null };
 
   // Saved language (EN by default)
@@ -32,7 +33,7 @@
     if (parts[0] === 'login' && parts.length === 1) return { name: 'login' };
     if (parts[0] === 'register' && parts.length === 1) return { name: 'register' };
     if (parts[0] === 'employer' && parts.length === 1) return { name: 'employer' };
-    if (parts[0] === 'student' && parts.length <= 2 && (parts.length === 1 || STUDENT_TABS.indexOf(parts[1]) >= 0)) return { name: 'student', tab: parts[1] || 'matches' };
+    if (parts[0] === 'student' && parts.length <= 2 && (parts.length === 1 || parts[1] === 'onboarding' || STUDENT_TABS.indexOf(parts[1]) >= 0)) return { name: 'student', tab: parts[1] || 'matches' };
     return { name: 'notfound' };
   }
 
@@ -85,7 +86,7 @@
     login: function (email, password) {
       return SB.api.login(email, password).then(function (r) {
         if (!r.ok) { ui.authErrors = r.errors; return render(); }
-        S.me = r.data.user; S.loaded = false; S.viewId = null; ui.auth = {}; ui.authErrors = []; ui.changes = []; ui.lastScored = null;
+        S.me = r.data.user; S.loaded = false; S.viewId = null; ui.auth = {}; ui.authErrors = []; ui.changes = []; ui.lastScored = null; ui.cv = freshCv();
         go(areaHash()); SB.ui.toast(t('toast.welcome', { name: S.me.name }));
       });
     },
@@ -96,12 +97,59 @@
       return SB.api.register(body).then(function (r) {
         if (!r.ok) { ui.authErrors = r.errors; return render(); }
         S.me = r.data.user; S.loaded = false; S.viewId = null; ui.auth = {}; ui.authErrors = []; ui.changes = [];
-        go(areaHash()); SB.ui.toast(t('toast.registered'));
+        ui.cv = freshCv(); go(S.me.role === 'student' ? '#/student/onboarding' : areaHash()); SB.ui.toast(t('toast.registered'));
+      });
+    },
+    // ---- CV onboarding: everything stays in this browser tab; the CV text is dropped after saving or skipping ----
+    cvStart: function () { ui.cv = freshCv(); go('#/student/onboarding'); },
+    cvSkip: function () { ui.cv = freshCv(); go('#/student/matches'); },
+    cvBack: function () { ui.cv.stage = 'input'; ui.cv.errors = null; render(); },
+    cvFile: function (file) {
+      var cv = ui.cv, name = String(file.name || '');
+      if (!/\.(pdf|docx|txt)$/i.test(name)) { cv.errors = [{ code: 'unsupported_type' }]; return render(); }
+      if (file.size > 2 * 1024 * 1024) { cv.errors = [{ code: 'too_large' }]; return render(); }
+      cv.errors = null;
+      if (/\.txt$/i.test(name)) { return file.text().then(function (txt) { act.cvAnalyze(txt); }); }   // plain text never leaves the browser
+      cv.busy = true; render();
+      return new Promise(function (resolve, reject) {
+        var fr = new FileReader(); fr.onload = function () { resolve(String(fr.result).replace(/^[^,]*,/, '')); }; fr.onerror = reject; fr.readAsDataURL(file);
+      }).then(function (b64) { return SB.api.cvExtract({ filename: name, data: b64 }); }).then(function (r) {
+        cv.busy = false;
+        if (!r.ok) { cv.errors = r.errors; return render(); }
+        act.cvAnalyze(r.data.text);
+      }).catch(function () { cv.busy = false; cv.errors = [{ code: 'file_invalid' }]; render(); });
+    },
+    cvAnalyze: function (text) {
+      var cv = ui.cv, own = ownStudent();
+      if (!String(text || '').trim()) { cv.errors = [{ code: 'onb_empty' }]; return render(); }
+      var extra = []; S.listings.forEach(function (l) { l.skills.forEach(function (sk) { extra.push(sk.name); }); });
+      var found = SB.cv.extractSkills(text, extra);
+      cv.rows = found.map(function (f) { return { name: f.name, level: 'Beginner' }; }); cv.found = found.length;
+      cv.name = SB.cv.guessName(text) || (own ? own.name : ''); cv.major = SB.cv.guessMajor(text) || (own ? own.major : '');
+      cv.text = ''; cv.errors = null; cv.stage = 'review'; render();
+    },
+    cvAddRow: function (name, level) {
+      var probe = SB.store.upsertSkill({ skills: [] }, name, level), cv = ui.cv;
+      if (!probe.ok) { cv.errors = probe.errors; return render(); }
+      var k = SB.scoring.skillKey(name), row = cv.rows.filter(function (r) { return SB.scoring.skillKey(r.name) === k; })[0];
+      if (row) row.level = level; else cv.rows.push({ name: String(name).trim().replace(/\s+/g, ' '), level: level });
+      ui.fields['cv.skill'] = ''; cv.errors = null; render();
+    },
+    cvConfirm: function () {
+      var cv = ui.cv, v = SB.scoring.validateStudent({ name: cv.name, major: cv.major });
+      if (!v.ok) { cv.errors = v.errors; return render(); }
+      return act.saveOwn(function (st) {
+        SB.store.updateStudent(st, cv.name, cv.major);
+        for (var i = 0; i < cv.rows.length; i++) { var r = SB.store.upsertSkill(st, cv.rows[i].name, cv.rows[i].level); if (!r.ok) return r; }
+        return { ok: true };
+      }, 'toast.cvSaved').then(function (r) {
+        if (r && r.ok) { ui.cv = freshCv(); go('#/student/profile'); }
+        else { cv.errors = ui.errors.profile; ui.errors.profile = null; render(); }
       });
     },
     logout: function () {
       return SB.api.logout().then(function () {
-        S.me = null; S.loaded = false; S.students = []; S.listings = []; S.viewId = null; ui.changes = []; ui.lastScored = null; ui.employer = freshEmployer();
+        S.me = null; S.loaded = false; S.students = []; S.listings = []; S.viewId = null; ui.changes = []; ui.lastScored = null; ui.employer = freshEmployer(); ui.cv = freshCv();
         go('#/'); SB.ui.toast(t('toast.loggedOut'));
       });
     },
@@ -267,6 +315,7 @@
 
   // Student tab content
   function studentPanel(ctx) {
+    if (ui.tab === 'onboarding') return SB.cvPage.page(ctx);
     if (ui.tab === 'profile') return SB.ui.profile(ctx);
     if (ui.tab === 'whatif') return SB.ui.whatif(ctx);
     if (ui.tab === 'top3') return SB.ui.top3(ctx);
@@ -292,8 +341,8 @@
     else content = SB.pages.notFound(ctx);
     root.appendChild(el('a', { class: 'skip', href: '#main', onclick: function (e) { e.preventDefault(); var m = document.getElementById('main'); if (m) m.focus(); } }, t('nav.skip')));
     root.appendChild(header(rt));
-    if (rt.name === 'student' && S.me) root.appendChild(tabs());
-    var withTabs = rt.name === 'student';
+    var withTabs = rt.name === 'student' && rt.tab !== 'onboarding';
+    if (withTabs && S.me) root.appendChild(tabs());
     root.appendChild(el('main', { id: 'main', tabindex: '-1', class: 'main' + (changed ? ' page-enter' : '') + (withTabs ? ' has-tabs' : '') }, content));
     document.title = t('app.title') + (rt.name === 'student' ? ' - ' + t('tab.' + rt.tab) : '');
     if (changed) window.scrollTo(0, 0); else window.scrollTo(0, keepScroll);

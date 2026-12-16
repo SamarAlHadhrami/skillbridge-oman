@@ -28,6 +28,7 @@ var SB = (typeof window !== 'undefined') ? (window.SB = window.SB || {}) : {};
     updateStudent: function (id, b) { return call('PUT', '/api/students/' + encodeURIComponent(id), b); },
     listings: function () { return call('GET', '/api/listings'); },
     createListing: function (b) { return call('POST', '/api/listings', b); },
+    cvExtract: function (b) { return call('POST', '/api/cv/extract', b); },
     importData: function (b) { return call('POST', '/api/import', b); },
     reset: function () { return call('POST', '/api/reset', {}); }
   };

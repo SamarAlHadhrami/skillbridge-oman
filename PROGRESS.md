@@ -1,6 +1,6 @@
 # PROGRESS
 
-**Current phase:** PHASE 10 DONE (multi-page app with accounts and SQLite). Phases 1-9 done. Next step: none.
+**Current phase:** PHASE 11 DONE (CV onboarding). Phases 1-10 done. Next step: none.
 
 ## Done
 - Phase 1: skeleton, data.js (seed, catalogue, courses, labels), scoring.js (integer half-point math), scoring tests.
@@ -20,11 +20,18 @@
 - Changes to older behaviour: the "Vision 2040" listing badge is replaced by the Omanisation badge (driven by the listing field; seed tags Logistics Coordinator, Junior Accountant, Customer Experience Intern); the "New student" form is replaced by registration; Import now merges instead of replacing; Reset exists only in demo mode and reseeds the database; the app needs `node server.js` (opening index.html directly no longer works).
 - Demo mode: the header "Switch student" list is view-only for other students (the server refuses edits to someone else's profile).
 
+## Phase 11: CV onboarding (branch v2-cv)
+- New students go to `#/student/onboarding` after registering: upload .pdf/.docx/.txt (max 2 MB) or paste text, or Skip. Review form ("Here is what we found. Is it right?") with editable name, major, skills, levels, remove and add rows; nothing is saved until Confirm, which uses the normal profile update.
+- `js/cv.js` (pure): `extractSkills` (whole words, case-insensitive, synonyms), `guessName`, `guessMajor`. `js/cvpage.js`: the screen.
+- `POST /api/cv/extract` (students only, JSON with base64 file): checks extension and magic bytes, reads PDF (`pdf-parse`) and DOCX (`mammoth`) in memory, 15 s timeout, 2 MB limit, nothing written or stored. .txt is read in the browser without any request.
+- Profile tab: "Import from CV" button and a "Profile strength" bar (skills out of 5, display only). `js/scoring.js` untouched.
+- The app now has two npm packages (`npm install` in `skillbridge/` once).
+
 ## Test results (all green)
-- `node tests/scoring.test.js` 30 PASS, `store.test.js` 20 PASS, `i18n.test.js` 4 PASS, `courses.test.js` 5 PASS.
+- `node tests/scoring.test.js` 30 PASS, `store.test.js` 20 PASS, `i18n.test.js` 4 PASS, `courses.test.js` 5 PASS, `cv.test.js` 10 PASS.
 - `node tests/reference.test.js`: 12000 scores + 2000 sort orders + 2000 Top 3 vs a separate exact implementation, 0 mismatches.
-- `node --test tests/api.test.js`: 14 PASS (register, login, wrong password, role guards, validation, restart persistence, SQL injection, XSS, path traversal, CSRF, import/reset).
-- `cd tests/e2e && node app.spec.js`: 32 PASS, 0 FAIL, zero console/page errors. Screenshots (EN/AR, 1280/390) in `tests/e2e/shots/`, reviewed.
+- `node --test tests/api.test.js`: 17 PASS (incl. CV extraction: roles, types, fake files, size, scanned PDF, nothing stored; register, login, wrong password, role guards, validation, restart persistence, SQL injection, XSS, path traversal, CSRF, import/reset).
+- `cd tests/e2e && node app.spec.js`: 37 PASS, 0 FAIL, zero console/page errors. Screenshots (EN/AR, 1280/390) in `tests/e2e/shots/`, reviewed.
 
 ## Requirement table (item -> e2e test -> result)
 | Item | Test | Result |
@@ -61,6 +68,11 @@
 | Layout 390px | no horizontal overflow on any page in EN and AR; bottom tab bar fully reachable | PASS |
 | Motion | with motion on: percent counts up and ends on the exact value, bars fill, dialog opens and closes, toast leaves | PASS |
 | Screenshots | screenshots of every page and key state, EN and AR, 1280 and 390 | PASS |
+| CV: PDF upload | register -> onboarding -> upload a real PDF -> review form -> edit name/major/levels, remove, add -> Confirm -> profile and Matches % equal the reference; CV text is gone | PASS |
+| CV: DOCX upload and pasted text | a real DOCX is read; the name and major lines are suggested; pasted text works; nothing-found message lets the student add skills by hand | PASS |
+| CV: txt, bad files and empty input | txt is read in the browser; wrong type, fake pdf, empty input and a scanned pdf show clear messages; Skip goes to Matches and saves nothing | PASS |
+| CV: Arabic | onboarding and review in Arabic with RTL, Arabic labels, strength bar, no hard-coded English | PASS |
+| CV: guards and strength | anonymous and employer cannot open onboarding; strength bar caps at 100% and does not change any score | PASS |
 
 ## Open items
 - None. Optional cmdk-style command search was not built.

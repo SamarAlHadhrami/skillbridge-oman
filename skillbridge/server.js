@@ -26,11 +26,12 @@ function createServer(opts) {
     res.end(body);
   }
 
-  // Read and parse a JSON body (max 200 KB)
-  function readJson(req) {
+  // Read and parse a JSON body (max 200 KB; the CV upload route allows a 2 MB file sent as base64)
+  function readJson(req, limit) {
+    limit = limit || 200 * 1024;
     return new Promise((resolve, reject) => {
       let size = 0; const chunks = [];
-      req.on('data', c => { size += c.length; if (size > 200 * 1024) { reject(new api.ApiError(413, 'too_large')); req.destroy(); } else chunks.push(c); });
+      req.on('data', c => { size += c.length; if (size > limit) { if (!chunks.over) { chunks.over = true; chunks.length = 0; reject(new api.ApiError(413, 'too_large')); } } else if (!chunks.over) chunks.push(c); });
       req.on('end', () => {
         if (!chunks.length) return resolve({});
         try { const v = JSON.parse(Buffer.concat(chunks).toString('utf8')); resolve(v && typeof v === 'object' && !Array.isArray(v) ? v : {}); }
@@ -69,7 +70,7 @@ function createServer(opts) {
         const origin = req.headers.origin;
         if (origin && new URL(origin).host !== req.headers.host) throw new api.ApiError(403, 'forbidden');
         if (!/^application\/json/i.test(req.headers['content-type'] || '') && req.headers['content-length'] !== '0' && req.headers['content-length'] !== undefined) throw new api.ApiError(415, 'json_required');
-        body = await readJson(req);
+        body = await readJson(req, url.pathname === '/api/cv/extract' ? 3 * 1024 * 1024 : 0);
       }
       const out = await m.fn(req, body, m.params);
       send(res, out.status || 200, out.body, out.setCookie ? { 'Set-Cookie': out.setCookie } : null);

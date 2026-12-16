@@ -2,10 +2,14 @@
   "name": "skillbridge-oman",
   "version": "2.0.0",
   "private": true,
-  "description": "SkillBridge Oman: What-If Lab (no dependencies, Node 22.5+ with built-in SQLite)",
+  "description": "SkillBridge Oman: What-If Lab (Node 22.5+ with built-in SQLite; two small packages read PDF and DOCX CVs)",
   "scripts": {
     "start": "node server.js",
     "reset": "node server.js --reset",
-    "test": "node tests/scoring.test.js && node tests/store.test.js && node tests/i18n.test.js && node tests/courses.test.js && node tests/reference.test.js && node --test tests/api.test.js"
+    "test": "node tests/scoring.test.js && node tests/store.test.js && node tests/i18n.test.js && node tests/courses.test.js && node tests/cv.test.js && node tests/reference.test.js && node --test tests/api.test.js"
+  },
+  "dependencies": {
+    "mammoth": "^1.13.1",
+    "pdf-parse": "^2.4.5"
   }
 }

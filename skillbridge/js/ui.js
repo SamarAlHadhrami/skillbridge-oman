@@ -275,6 +275,15 @@ var SB = (typeof window !== 'undefined') ? (window.SB = window.SB || {}) : {};
     ]);
   }
 
+  // Profile strength: skills out of 5, capped at 100%. Display only; scoring never reads it.
+  function strength(n) {
+    var pct = Math.min(100, n * 20);
+    return el('div', { class: 'strength', id: 'strength' }, [
+      el('div', { class: 'strength-top' }, [el('strong', null, T('profile.strength')), el('span', { class: 'muted small' }, T('profile.strengthText', { n: n }) + ' - '), el('bdi', { dir: 'ltr', class: 'strength-pct' }, pct + '%')]),
+      el('div', { class: 'bar', role: 'progressbar', 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': String(pct), 'aria-label': T('profile.strength') }, el('span', { class: 'bar-fill', style: 'inline-size:' + pct + '%;width:' + pct + '%' })),
+      el('p', { class: 'muted small' }, T('profile.strengthHint'))]);
+  }
+
   // Profile tab: edit student, skills, add skill, add student
   function profile(ctx) {
     var st = ctx.student, ui = ctx.ui, act = ctx.act;
@@ -300,6 +309,8 @@ var SB = (typeof window !== 'undefined') ? (window.SB = window.SB || {}) : {};
       ]),
       el('div', { class: 'card stack' }, [
         el('h3', null, T('profile.skills')),
+        strength(st.skills.length),
+        el('div', null, el('button', { class: 'btn btn-outline', type: 'button', id: 'cv-import', disabled: ctx.readOnly, onclick: act.cvStart }, [SB.icons.icon('upload', 18), el('span', null, T('profile.import'))])),
         skillRows.length ? el('ul', { class: 'skill-list' }, skillRows) : el('p', { class: 'muted' }, T('profile.noSkills')),
         el('div', { class: 'row row-end' }, [
           field(T('profile.skillName'), bound(ctx, 'pf.skill', { list: 'dl-skills', maxlength: '60', id: 'pf-skill', disabled: ctx.readOnly })),
