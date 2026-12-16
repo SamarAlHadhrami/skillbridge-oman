@@ -1,19 +1,19 @@
-/* Design tokens: calm Oman-inspired palette (deep green, warm sand, one warm accent; red and white used sparingly) */
+/* Design tokens: deep teal/emerald, warm sand background, soft white cards, one gold accent; red and white used sparingly */
 :root {
   /* brand greens */
-  --brand: #0F5C4D; --brand-deep: #0A3F35; --brand-hover: #0C4C40; --brand-soft: #CFE8DF; --brand-tint: #E7F3EE; --on-brand: #FFFFFF;
+  --brand: #0A6B5B; --brand-deep: #064A40; --brand-hover: #085A4D; --brand-soft: #CDEBE2; --brand-tint: #E4F4EE; --brand-glow: #1E9C84; --on-brand: #FFFFFF;
   /* warm sand neutrals */
-  --sand-50: #FBF8F2; --sand-100: #F4EFE3; --sand-200: #E6DDC8; --sand-300: #CFC3A6; --sand-500: #8A7F66;
-  --bg: var(--sand-50); --surface: #FFFFFF; --surface-2: var(--sand-100); --border: var(--sand-200); --border-strong: var(--sand-300);
-  --fg: #1F1D18; --muted-fg: #655F50;
+  --sand-50: #F8F2E6; --sand-100: #F1E9D8; --sand-200: #E4D8BF; --sand-300: #CDBE9C; --sand-500: #8A7F66;
+  --bg: var(--sand-50); --surface: #FFFDF9; --surface-2: var(--sand-100); --border: var(--sand-200); --border-strong: var(--sand-300);
+  --fg: #1C1A15; --muted-fg: #5E5849;
   /* accent (frankincense gold) and flag red */
-  --accent: #A85A00; --accent-soft: #FBE9CC; --accent-fg: #7A4100;
+  --accent: #9A6A00; --accent-soft: #FBEFCF; --accent-fg: #6B4800; --gold: #D4A537; --gold-soft: #F6E6B8;
   --red: #B3261E; --red-soft: #FBE4E1;
   /* status */
   --met: #136B35; --met-soft: #DDF3E4; --below: #8A4B00; --below-soft: #FCEBCB; --missing: #B3261E; --missing-soft: #FBE4E1;
   /* semantic aliases used by components */
   --primary: var(--brand); --primary-fg: var(--on-brand); --primary-soft: var(--brand-soft); --muted: var(--surface-2);
-  --ring: #1B7F6B;
+  --ring: #138A73;
 
   /* type scale (system fonts, work offline; Arabic falls back to Segoe UI / Tahoma / Noto Sans Arabic) */
   --font: "Segoe UI", system-ui, -apple-system, "Noto Sans Arabic", Tahoma, "Helvetica Neue", Arial, sans-serif;
@@ -24,11 +24,11 @@
   --s-1: 4px; --s-2: 8px; --s-3: 12px; --s-4: 16px; --s-5: 24px; --s-6: 32px; --s-7: 48px; --s-8: 72px;
 
   /* shape and depth */
-  --radius-sm: 8px; --radius: 12px; --radius-lg: 20px; --radius-pill: 999px;
-  --shadow-1: 0 1px 2px rgba(31, 29, 24, .06), 0 1px 3px rgba(31, 29, 24, .08);
-  --shadow-2: 0 6px 18px rgba(31, 29, 24, .10), 0 2px 6px rgba(31, 29, 24, .06);
+  --radius-sm: 8px; --radius: 12px; --radius-lg: 14px; --radius-pill: 999px;
+  --shadow-1: 0 1px 2px rgba(28, 26, 21, .05), 0 2px 8px rgba(28, 26, 21, .06);
+  --shadow-2: 0 10px 28px rgba(6, 74, 64, .12), 0 2px 6px rgba(28, 26, 21, .05);
   --shadow-3: 0 20px 48px rgba(10, 63, 53, .22);
 
   /* motion */
-  --ease: cubic-bezier(.2, .8, .2, 1); --dur-1: 120ms; --dur-2: 220ms; --dur-3: 380ms;
+  --ease: cubic-bezier(.2, .8, .2, 1); --dur-1: 120ms; --dur-2: 200ms; --dur-3: 380ms; --dur-page: 200ms;
 }
