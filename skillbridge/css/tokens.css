@@ -1,34 +1,35 @@
-/* Design tokens: deep teal/emerald, warm sand background, soft white cards, one gold accent; red and white used sparingly */
+/* Design tokens: flat, editorial look. Warm paper background, white cards, ink text, thin borders, one cobalt accent.
+   Status colours keep their meaning: Met green, Below amber, Missing red. System fonts only (the demo runs offline). */
 :root {
-  /* brand greens */
-  --brand: #0A6B5B; --brand-deep: #064A40; --brand-hover: #085A4D; --brand-soft: #CDEBE2; --brand-tint: #E4F4EE; --brand-glow: #1E9C84; --on-brand: #FFFFFF;
-  /* warm sand neutrals */
-  --sand-50: #F8F2E6; --sand-100: #F1E9D8; --sand-200: #E4D8BF; --sand-300: #CDBE9C; --sand-500: #8A7F66;
-  --bg: var(--sand-50); --surface: #FFFDF9; --surface-2: var(--sand-100); --border: var(--sand-200); --border-strong: var(--sand-300);
-  --fg: #1C1A15; --muted-fg: #5E5849;
-  /* accent (frankincense gold) and flag red */
-  --accent: #9A6A00; --accent-soft: #FBEFCF; --accent-fg: #6B4800; --gold: #D4A537; --gold-soft: #F6E6B8;
+  /* the one accent: cobalt blue */
+  --brand: #1F4FFF; --brand-deep: #14181F; --brand-hover: #173BD0; --brand-soft: #E8EEFF; --brand-tint: #E8EEFF; --brand-glow: #1F4FFF; --on-brand: #FFFFFF;
+  --tint: #E8EEFF;
+  /* paper, ink and borders */
+  --paper: #F6F3EF; --ink: #14181F; --ink-muted: #5B6270; --line: #DEDAD3;
+  --sand-50: #F6F3EF; --sand-100: #EFEBE5; --sand-200: #DEDAD3; --sand-300: #C9C4BA; --sand-500: #8A857A;
+  --bg: var(--paper); --surface: #FFFFFF; --surface-2: #EFEBE5; --border: var(--line); --border-strong: #C9C4BA;
+  --fg: var(--ink); --muted-fg: var(--ink-muted);
+  /* the highlight colours reuse the accent; Below keeps its own amber */
+  --accent: #1F4FFF; --accent-soft: #E8EEFF; --accent-fg: #173BD0; --gold: #1F4FFF; --gold-soft: #E8EEFF;
   --red: #B3261E; --red-soft: #FBE4E1;
   /* status */
-  --met: #136B35; --met-soft: #DDF3E4; --below: #8A4B00; --below-soft: #FCEBCB; --missing: #B3261E; --missing-soft: #FBE4E1;
+  --met: #136B35; --met-soft: #E3F3E8; --below: #8A4B00; --below-soft: #FBEBCB; --missing: #B3261E; --missing-soft: #FBE4E1;
   /* semantic aliases used by components */
   --primary: var(--brand); --primary-fg: var(--on-brand); --primary-soft: var(--brand-soft); --muted: var(--surface-2);
-  --ring: #138A73;
+  --ring: #1F4FFF;
 
-  /* type scale (system fonts, work offline; Arabic falls back to Segoe UI / Tahoma / Noto Sans Arabic) */
-  --font: "Segoe UI", system-ui, -apple-system, "Noto Sans Arabic", Tahoma, "Helvetica Neue", Arial, sans-serif;
-  --fs-xs: 12px; --fs-sm: 13px; --fs-base: 15px; --fs-md: 17px; --fs-lg: 20px; --fs-xl: 26px; --fs-2xl: 34px; --fs-hero: clamp(30px, 5.2vw, 48px);
-  --lh: 1.55;
+  /* type scale: system fonts, Arabic falls back to Segoe UI / Tahoma / Noto Sans Arabic */
+  --font: system-ui, -apple-system, "Segoe UI", "Noto Sans Arabic", Tahoma, "Helvetica Neue", Arial, sans-serif;
+  --fs-xs: 12px; --fs-sm: 13px; --fs-base: 15px; --fs-md: 17px; --fs-lg: 20px; --fs-xl: 28px; --fs-2xl: 36px; --fs-hero: clamp(36px, 6.4vw, 64px);
+  --lh: 1.55; --tracking-head: -0.02em;
 
-  /* spacing scale */
+  /* spacing scale (4px grid) */
   --s-1: 4px; --s-2: 8px; --s-3: 12px; --s-4: 16px; --s-5: 24px; --s-6: 32px; --s-7: 48px; --s-8: 72px;
 
-  /* shape and depth */
-  --radius-sm: 8px; --radius: 12px; --radius-lg: 14px; --radius-pill: 999px;
-  --shadow-1: 0 1px 2px rgba(28, 26, 21, .05), 0 2px 8px rgba(28, 26, 21, .06);
-  --shadow-2: 0 10px 28px rgba(6, 74, 64, .12), 0 2px 6px rgba(28, 26, 21, .05);
-  --shadow-3: 0 20px 48px rgba(10, 63, 53, .22);
+  /* shape and depth: 8px corners, flat, thin borders */
+  --radius-sm: 6px; --radius: 8px; --radius-lg: 8px; --radius-pill: 999px;
+  --shadow-1: none; --shadow-2: none; --shadow-3: 0 12px 32px rgba(20, 24, 31, .12);
 
-  /* motion */
-  --ease: cubic-bezier(.2, .8, .2, 1); --dur-1: 120ms; --dur-2: 200ms; --dur-3: 380ms; --dur-page: 200ms;
+  /* motion: subtle, 150 to 200 ms */
+  --ease: ease-out; --dur-1: 150ms; --dur-2: 180ms; --dur-3: 200ms; --dur-page: 200ms;
 }
