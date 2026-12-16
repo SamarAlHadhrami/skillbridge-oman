@@ -24,7 +24,7 @@
 - New students go to `#/student/onboarding` after registering: upload .pdf/.docx/.txt (max 2 MB) or paste text, or Skip. Review form ("Here is what we found. Is it right?") with editable name, major, skills, levels, remove and add rows; nothing is saved until Confirm, which uses the normal profile update.
 - `js/cv.js` (pure): `extractSkills` (whole words, case-insensitive, synonyms), `guessName`, `guessMajor`. `js/cvpage.js`: the screen.
 - `POST /api/cv/extract` (students only, JSON with base64 file): checks extension and magic bytes, reads PDF (`pdf-parse`) and DOCX (`mammoth`) in memory, 15 s timeout, 2 MB limit, nothing written or stored. .txt is read in the browser without any request.
-- Profile tab: "Import from CV" button and a "Profile strength" bar (skills out of 5, display only). `js/scoring.js` untouched.
+- Profile tab: "Import from CV" button and a "Match readiness" bar (how many of the skills asked by your best match you already meet, display only). `js/scoring.js` untouched.
 - The app now has two npm packages (`npm install` in `skillbridge/` once).
 
 ## Phase 12: gap report (branch v2-gap)

@@ -170,8 +170,8 @@ var SB = (typeof window !== 'undefined') ? (window.SB = window.SB || {}) : {};
 
   // Gap report dialog: Met / Below level / Missing, each with a count, plus an expandable course list
   var GAP_ICON = { met: 'check', below: 'trendUp', missing: 'x' };
-  function courseList(rows) {
-    return el('div', { class: 'gap-courses', id: 'gap-courses' }, rows.map(function (r) {
+  function courseList(rows, id) {
+    return el('div', { class: 'gap-courses', id: id || 'gap-courses' }, rows.map(function (r) {
       var found = SB.courses.forSkill(r.name, 2).filter(function (c) { return /^https:\/\//i.test(c.link); });
       return el('section', { class: 'gap-course-skill' }, [
         el('h4', null, L('skill', r.name)),
@@ -310,11 +310,13 @@ var SB = (typeof window !== 'undefined') ? (window.SB = window.SB || {}) : {};
     ]);
   }
 
-  // Profile strength: skills out of 5, capped at 100%. Display only; scoring never reads it.
-  function strength(n) {
-    var pct = Math.min(100, n * 20);
+  // Match readiness: how many of the skills asked by the student's best-matching listing they already meet. Display only; scoring never reads it.
+  function strength(ctx) {
+    var ranked = ctx.student ? SB.scoring.rankListings(ctx.state.listings, ctx.student) : [];
+    if (!ranked.length || !ranked[0].score.rows.length) return null;
+    var best = ranked[0], rows = best.score.rows, met = rows.filter(function (r) { return r.status === 'met'; }).length, pct = Math.round(met / rows.length * 100);
     return el('div', { class: 'strength', id: 'strength' }, [
-      el('div', { class: 'strength-top' }, [el('strong', null, T('profile.strength')), el('span', { class: 'muted small' }, T('profile.strengthText', { n: n }) + ' - '), el('bdi', { dir: 'ltr', class: 'strength-pct' }, pct + '%')]),
+      el('div', { class: 'strength-top' }, [el('strong', null, T('profile.strength')), el('span', { class: 'muted small' }, T('profile.strengthText', { met: met, n: rows.length, title: SB.i18n.listingTitle(best.listing) }) + ' - '), el('bdi', { dir: 'ltr', class: 'strength-pct' }, pct + '%')]),
       el('div', { class: 'bar', role: 'progressbar', 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': String(pct), 'aria-label': T('profile.strength') }, el('span', { class: 'bar-fill', style: 'inline-size:' + pct + '%;width:' + pct + '%' })),
       el('p', { class: 'muted small' }, T('profile.strengthHint'))]);
   }
@@ -344,7 +346,7 @@ var SB = (typeof window !== 'undefined') ? (window.SB = window.SB || {}) : {};
       ]),
       el('div', { class: 'card stack' }, [
         el('h3', null, T('profile.skills')),
-        strength(st.skills.length),
+        strength(ctx),
         el('div', null, el('button', { class: 'btn btn-outline', type: 'button', id: 'cv-import', disabled: ctx.readOnly, onclick: act.cvStart }, [SB.icons.icon('upload', 18), el('span', null, T('profile.import'))])),
         skillRows.length ? el('ul', { class: 'skill-list' }, skillRows) : el('p', { class: 'muted' }, T('profile.noSkills')),
         el('div', { class: 'row row-end' }, [
@@ -471,6 +473,6 @@ var SB = (typeof window !== 'undefined') ? (window.SB = window.SB || {}) : {};
     ]);
   }
 
-  SB.ui = { gapDialog: gapDialog, mathDrawer: mathDrawer, skeleton: skeleton, emptyState: emptyState, reduced: reduced, leave: leave, whatif: whatif, top3: top3, el: el, toast: toast, dialog: dialog, confirmDialog: confirmDialog, matches: matches, profile: profile, employer: employer, T: T, L: L, field: field, select: select, bound: bound, errorList: errorList, pts: pts, levelOptions: levelOptions, skillDatalist: skillDatalist };
+  SB.ui = { courseList: courseList, gapDialog: gapDialog, mathDrawer: mathDrawer, skeleton: skeleton, emptyState: emptyState, reduced: reduced, leave: leave, whatif: whatif, top3: top3, el: el, toast: toast, dialog: dialog, confirmDialog: confirmDialog, matches: matches, profile: profile, employer: employer, T: T, L: L, field: field, select: select, bound: bound, errorList: errorList, pts: pts, levelOptions: levelOptions, skillDatalist: skillDatalist };
 })();
 if (typeof module !== 'undefined' && module.exports) module.exports = SB.ui;
