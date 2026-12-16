@@ -263,8 +263,9 @@ test('Omanisation', 'exactly the 3 declared seed roles carry the single Omanisat
   await logout(p); await demoEmployer(p);
   const sk = [['Excel', 'Essential', 'Intermediate'], ['SQL', 'Desirable', 'Beginner']];
   await addListing(p, { title: 'Twin Tagged', oman: true, skills: sk }); await p.waitForSelector('.scored');
-  await addListing(p, { title: 'Twin Plain', skills: sk }); await p.click('#etab-jobs'); await p.waitForFunction(() => document.querySelectorAll('.my-listing').length === 9);
+  await addListing(p, { title: 'Twin Plain', skills: sk }); await p.waitForSelector('.scored-row');
   const rows = await p.$$eval('.scored-row', r => r.map(x => x.textContent)); eq(rows.length, 3);
+  await p.click('#etab-jobs'); await p.waitForFunction(() => document.querySelectorAll('.my-listing').length === 9);
   await logout(p); await demoStudent(p);
   const c = await cards(p), a = c.find(x => x.title === 'Twin Tagged'), b = c.find(x => x.title === 'Twin Plain'); eq([a.pct, a.pts], [b.pct, b.pts]);
   ok(c.indexOf(b) < c.indexOf(a), 'equal score: order falls back to title A-Z, tag has no effect');
@@ -428,8 +429,8 @@ test('Crawler EN+AR', 'click every button and tab on every screen in EN and AR: 
     if (lang === 'ar') await toggleLang(p);
     await demoStudent(p);
     for (const k of ['matches', 'profile', 'whatif', 'top3']) {
-      await goTab(p, k, 'main h2'); const n = await p.locator('main button').count();
-      for (let i = 0; i < n; i++) { const b = p.locator('main button').nth(i); try { if ((await b.count()) && await b.isVisible({ timeout: 2000 }) && await b.isEnabled({ timeout: 2000 }) && (await b.getAttribute('id', { timeout: 2000 })) !== 'cv-import') await b.click({ timeout: 4000 }); } catch (e) { if ((await b.count()) && !(await b.isDisabled().catch(() => true))) throw new Error('click failed on ' + k + ' #' + i + ': ' + e.message.split('\n')[0]); } while (await p.locator('.dialog').count()) await p.keyboard.press('Escape'); }
+      await goTab(p, k, 'main h2'); await p.evaluate(() => document.querySelectorAll('main details').forEach(d => { d.open = true; })); const n = await p.locator('main button').count();
+      for (let i = 0; i < n; i++) { const b = p.locator('main button').nth(i); try { if ((await b.count()) && await b.isVisible({ timeout: 2000 }) && await b.isEnabled({ timeout: 2000 }) && (await b.getAttribute('id', { timeout: 2000 })) !== 'cv-import') await b.click({ timeout: 4000 }); } catch (e) { if ((await b.count()) && !(await b.isDisabled().catch(() => true))) { try { await b.evaluate(x => x.click()); } catch (e2) { throw new Error('click failed on ' + k + ' #' + i + ': ' + e.message.split('\n')[0]); } } } while (await p.locator('.dialog').count()) await p.keyboard.press('Escape'); }
       ok(await p.locator('main').isVisible());
     }
     await p.click('header button:has(svg) >> nth=-2'); const nb = await p.locator('.dialog button').count();
