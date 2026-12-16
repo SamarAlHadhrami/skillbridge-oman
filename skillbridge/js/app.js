@@ -1,8 +1,8 @@
 // App shell: hash router with guards, state from the API, header, tabs, actions
 (function () {
   var t = function (k, p) { return SB.i18n.t(k, p); }, el = SB.ui.el, ic = SB.icons.icon;
-  var STUDENT_TABS = ['matches', 'profile', 'whatif', 'top3'];
-  var TAB_ICON = { matches: 'matches', profile: 'profile', whatif: 'whatif', top3: 'top3' };
+  var STUDENT_TABS = ['matches', 'profile', 'whatif', 'top3', 'applications'];
+  var TAB_ICON = { matches: 'matches', profile: 'profile', whatif: 'whatif', top3: 'top3', applications: 'inbox' };
   var DEMO = { student: 'aisha@demo.om', employer: 'employer@demo.om' }, DEMO_PASSWORD = 'demo1234';
   var S = { me: null, demo: true, students: [], listings: [], loaded: false, viewId: null, booted: false, loading: false };
   var lang = readLang();
@@ -49,7 +49,7 @@
     var student = S.me && S.me.role === 'student';
     return Promise.all([SB.api.students(), SB.api.listings(), student ? SB.api.myApplications() : Promise.resolve({ ok: true, data: { applications: [] } })]).then(function (r) {
       if (r[0].ok && r[1].ok && r[2].ok) {
-        S.apps = {}; r[2].data.applications.forEach(function (a) { S.apps[a.jobId] = a.status; });
+        S.apps = {}; S.myApps = r[2].data.applications; S.myApps.forEach(function (a) { S.apps[a.jobId] = a.status; });
         S.students = r[0].data.students; S.listings = r[1].data.listings; S.loaded = true;
         if (S.me && S.me.studentId && (!S.viewId || !byId(S.students, S.viewId))) S.viewId = S.me.studentId;
       }
@@ -170,10 +170,16 @@
     // ---- hiring flow ----
     applyTo: function (jobId) {
       return SB.api.applyTo(jobId).then(function (r) {
-        if (r.ok) { S.apps[jobId] = 'applied'; render(); SB.ui.toast(t('apply.toast')); return; }
+        if (r.ok) { S.apps[jobId] = 'applied'; render(); SB.ui.toast(t('apply.toast')); return loadData().then(render); }
         if (r.status === 409) { S.apps[jobId] = S.apps[jobId] || 'applied'; render(); }
         else if (r.status === 404) { S.listings = S.listings.filter(function (l) { return l.id !== jobId; }); render(); }
         SB.ui.toast(t('err.' + (r.status === 404 ? 'job_closed' : (r.errors[0] || {}).code || 'server_error')), 'error');
+      });
+    },
+    withdraw: function (appId) {
+      return SB.api.withdraw(appId).then(function (r) {
+        if (!r.ok) SB.ui.toast(t('err.' + ((r.errors[0] || {}).code || 'server_error')), 'error'); else SB.ui.toast(t('apps.toast'));
+        return loadData().then(render);
       });
     },
     shortlist: function (appId) {
@@ -358,6 +364,7 @@
   // Student tab content
   function studentPanel(ctx) {
     if (ui.tab === 'onboarding') return SB.cvPage.page(ctx);
+    if (ui.tab === 'applications') return SB.applicationsPage.page(ctx);
     if (ui.tab === 'profile') return SB.ui.profile(ctx);
     if (ui.tab === 'whatif') return SB.ui.whatif(ctx);
     if (ui.tab === 'top3') return SB.ui.top3(ctx);

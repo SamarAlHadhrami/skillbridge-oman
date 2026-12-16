@@ -360,3 +360,30 @@ test('migration: an older database keeps its data, gains status and the applicat
   assert.equal(s.server.db.prepare('SELECT COUNT(*) n FROM applications').get().n, 0);
   await s.close();
 });
+
+test('my applications: list with job summary, withdraw own application only, re-apply after withdrawing', async () => {
+  const s = await start(); const a = await login(s, 'aisha@demo.om'); const k = await login(s, 'khalid@demo.om');
+  const list = (await a('GET', '/api/applications')).json.applications; assert.equal(list.length, 2);
+  assert.deepEqual(list.map(x => x.job.title).sort(), ['Junior Data Analyst', 'Software Developer Intern']); assert.ok(list.every(x => x.status === 'applied' && x.job.status === 'open' && x.id && x.job.company === 'Gulf Talent Demo Co.'));
+  const mine = list[0];
+  assert.equal((await s.client()('POST', '/api/applications/' + mine.id + '/withdraw', {})).status, 401);
+  assert.equal((await (await login(s, 'employer@demo.om'))('POST', '/api/applications/' + mine.id + '/withdraw', {})).status, 403);
+  assert.equal((await k('POST', '/api/applications/' + mine.id + '/withdraw', {})).status, 404, 'cannot withdraw someone else\'s application');
+  assert.equal((await a('POST', '/api/applications/' + mine.id + '/withdraw', {})).status, 200);
+  assert.equal((await a('GET', '/api/applications')).json.applications.length, 1);
+  assert.equal((await a('POST', '/api/applications/' + mine.id + '/withdraw', {})).status, 404, 'already gone');
+  assert.equal((await a('POST', '/api/listings/' + mine.jobId + '/apply', {})).status, 201, 'can apply again after withdrawing');
+  await s.close();
+});
+
+test('my applications: accepted, rejected and closed-job applications cannot be withdrawn', async () => {
+  const s = await start(); const e = await login(s, 'employer@demo.om'); const a = await login(s, 'aisha@demo.om');
+  const id = await jobIdOf(e, 'Junior Data Analyst'); const apps = (await e('GET', '/api/employer/jobs/' + id + '/applicants')).json.applicants;
+  const aisha = apps.find(x => x.student.name === 'Aisha Al Balushi'), other = apps.find(x => x.student.name === 'Khalid Al Harthi');
+  await e('POST', '/api/employer/applications/' + other.applicationId + '/shortlist', {}); await e('POST', '/api/employer/applications/' + other.applicationId + '/accept', {});
+  const mine = (await a('GET', '/api/applications')).json.applications.find(x => x.jobId === id);
+  assert.equal(mine.status, 'rejected'); assert.equal(mine.job.status, 'closed');
+  assert.equal((await a('POST', '/api/applications/' + mine.id + '/withdraw', {})).status, 409);
+  assert.ok(aisha);
+  await s.close();
+});
