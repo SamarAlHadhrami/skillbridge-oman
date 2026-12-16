@@ -1,698 +1,491 @@
-// Run: node app.spec.js   (needs: npm install in this folder; Playwright + chromium)
-const { chromium } = require('playwright');
-const path = require('path');
+// Run: node app.spec.js [filter]   (needs: npm install + npx playwright install chromium in this folder)
 const fs = require('fs');
-const URL = 'file:///' + path.resolve(__dirname, '../../index.html').replace(/\\/g, '/');
-const SHOTS = path.join(__dirname, 'shots');
-fs.mkdirSync(SHOTS, { recursive: true });
+const path = require('path');
+const { run, startServer, openPage, ok, eq, SHOTS } = require('./harness.js');
 
-const results = [];
 const tests = [];
 function test(req, name, fn) { tests.push({ req, name, fn }); }
-function ok(c, m) { if (!c) throw new Error(m || 'assertion failed'); }
-function eq(a, b, m) { if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error((m || '') + ' expected ' + JSON.stringify(b) + ' got ' + JSON.stringify(a)); }
 
-// Open a fresh page (clean storage) and collect console/page errors
-async function open(browser, opts) {
-  const ctx = await browser.newContext(Object.assign({ viewport: { width: 1280, height: 900 } }, opts || {}));
-  const page = await ctx.newPage();
-  page.errs = [];
-  page.on('console', m => { if (m.type() === 'error') page.errs.push('console: ' + m.text()); });
-  page.on('pageerror', e => page.errs.push('pageerror: ' + e.message));
-  page.on('dialog', d => d.dismiss());
-  await page.goto(URL);
-  page.ctx = ctx;
-  return page;
+// ---------- helpers ----------
+const api = (p, url) => p.evaluate(u => fetch(u).then(r => r.json()), url);
+const cards = p => p.$$eval('.job', els => els.map(e => ({ id: e.dataset.id, title: e.querySelector('.job-title').textContent, pct: e.querySelector('.pct').textContent, pts: e.querySelector('p.small').textContent.trim() })));
+const titles = p => p.$$eval('.job .job-title', e => e.map(x => x.textContent));
+const toasts = p => p.$$eval('.toast', els => els.map(e => e.textContent));
+const summary = p => p.textContent('[role=status]:not(.toast)');
+async function demoStudent(p) { await p.goto(p.base + '/#/login'); await p.click('#demo-student'); await p.waitForSelector('.job'); }
+async function demoEmployer(p) { await p.goto(p.base + '/#/login'); await p.click('#demo-employer'); await p.waitForSelector('.card input[list="dl-sectors"]'); }
+async function loginAs(p, email, pw) { await p.goto(p.base + '/#/login'); await p.fill('#au-email', email); await p.fill('#au-password', pw || 'demo1234'); await p.click('#login-submit'); }
+async function logout(p) { await p.click('#logout'); await p.waitForSelector('.hero'); }
+async function goTab(p, k, sel) { await p.click('#tab-' + k); await p.waitForSelector(sel || 'main h2'); }
+async function switchTo(p, name) { await p.selectOption('#student-switch', { label: name }); }
+async function register(p, role, o) {
+  await p.goto(p.base + '/#/register'); await p.click('#role-' + role);
+  await p.fill('#au-name', o.name); if (role === 'student') await p.fill('#au-major', o.major);
+  await p.fill('#au-email', o.email); await p.fill('#au-password', o.password || 'longenough1'); await p.click('#register-submit');
 }
-const tab = (p, k) => p.click('#tab-' + k);
-const cards = p => p.$$eval('.job', els => els.map(e => ({ id: e.dataset.id, title: e.querySelector('.job-title').textContent, pct: e.querySelector('.pct').textContent, pts: e.querySelector('.job-main + .pct').parentElement.parentElement.querySelector('p.small').textContent })));
-const store = p => p.evaluate(() => JSON.parse(localStorage.getItem('skillbridge.v1')));
-const selectStudent = (p, id) => p.selectOption('header select', id);
-const reload = async p => { await p.reload(); };
-const toastText = p => p.$$eval('.toast', els => els.map(e => e.textContent));
-
-// ---------- Phase 2 / base ----------
-test('M2,M3,Challenge: seed, sorted list', 'seed loads, Aisha active, 7 listings sorted high to low', async p => {
-  const c = await cards(p);
-  eq(c.length, 7);
-  eq(c.map(x => x.pct), ['100%', '50%', '50%', '43%', '38%', '38%', '17%']);
-  eq(c[0].title, 'Software Developer Intern');
-  ok((await p.$$eval('header select option', o => o.length)) >= 3, 'need 2+ students');
-  const sectors = new Set((await store(p)).listings.map(l => l.sector));
-  ok(sectors.size >= 6, 'sectors differ');
-});
-test('Challenge: student switching', 'switching students changes the list to golden numbers', async p => {
-  await selectStudent(p, 's2');
-  eq((await cards(p)).map(x => x.pct), ['100%', '50%', '33%', '33%', '29%', '25%', '13%']);
-  await selectStudent(p, 's3');
-  eq((await cards(p)).map(x => x.pct), ['100%', '83%', '63%', '63%', '63%', '14%', '0%']);
-});
-
-// ---------- Phase 3 ----------
-test('M1: profile skills', 'add skill, duplicate updates level, change level, remove, persists', async p => {
-  await tab(p, 'profile');
-  const n0 = await p.$$eval('.skill-row', e => e.length);
-  await p.fill('#pf-skill', '  Power   BI ');
-  await p.click('text=Add skill >> nth=0');
-  eq(await p.$$eval('.skill-row', e => e.length), n0 + 1);
-  await p.fill('#pf-skill', 'power bi');
-  await p.selectOption('.card:nth-of-type(2) >> select >> nth=-1', 'Advanced').catch(() => {});
-  await p.fill('#pf-skill', 'POWER bi');
-  await p.click('button:has-text("Add skill") >> nth=-1').catch(() => {});
-  eq(await p.$$eval('.skill-row', e => e.length), n0 + 1, 'duplicate created');
-  ok((await toastText(p)).some(t => t === 'Updated'), 'Updated toast');
-  await reload(p); await tab(p, 'profile');
-  const sk = (await store(p)).students[0].skills.filter(s => s.name.toLowerCase() === 'power bi');
-  eq(sk.length, 1);
-  await p.click('button[aria-label="Remove Power BI"]');
-  eq(await p.$$eval('.skill-row', e => e.length), n0);
-  await reload(p);
-  eq((await store(p)).students[0].skills.length, n0);
-});
-test('M1: edit name/major', 'name and major edits save and persist; empty name rejected', async p => {
-  await tab(p, 'profile');
-  await p.fill('#pf-name', 'Aisha Edited'); await p.press('#pf-name', 'Tab');
-  await reload(p);
-  eq((await store(p)).students[0].name, 'Aisha Edited');
-  await tab(p, 'profile');
-  await p.fill('#pf-name', '   '); await p.press('#pf-name', 'Tab');
-  ok(await p.isVisible('.errors'), 'error shown');
-  eq((await store(p)).students[0].name, 'Aisha Edited');
-});
-test('M1,Edge: new student 0 skills', 'new student with no skills: all 0%, no NaN, persists', async p => {
-  await tab(p, 'profile');
-  await p.fill('#ns-name', 'Zero Skills'); await p.fill('#ns-major', 'Art');
-  await p.click('button:has-text("Add student")');
-  eq(await p.$eval('header select', s => s.selectedOptions[0].textContent), 'Zero Skills');
-  await tab(p, 'matches');
-  const c = await cards(p);
-  eq(c.length, 7); ok(c.every(x => x.pct === '0%'), 'all 0%');
-  ok(!(await p.textContent('body')).includes('NaN'), 'NaN on page');
-  await reload(p);
-  eq((await store(p)).students.length, 4);
-});
-test('M1: new student validation', 'empty student name/major shows errors, nothing added', async p => {
-  await tab(p, 'profile');
-  await p.click('button:has-text("Add student")');
-  ok(await p.isVisible('.errors'));
-  eq((await store(p)).students.length, 3);
-});
-test('M6: employer validation', 'empty, no Essential, duplicate, blank row all show errors and save nothing', async p => {
-  await tab(p, 'employer');
-  await p.click('button:has-text("Add listing")');
-  let e = await p.$$eval('.errors li', l => l.map(x => x.textContent));
-  ok(e.length >= 5, 'empty form errors: ' + e);
-  eq((await store(p)).listings.length, 7);
-  const base = async (rows) => {
-    await p.fill('input[maxlength="80"] >> nth=0', 'Test Job');
-  };
-  // fill header fields
-  await p.locator('.card input[list="dl-sectors"]').fill('Retail');
-  await p.locator('.card input[list="dl-locations"]').fill('Muscat');
-  await p.locator('.card select').first().selectOption('Job');
-  await p.locator('.card label:has-text("Title") input').fill('Test Job');
-  // row 1 desirable only
-  await p.locator('.skill-form-row input').nth(0).fill('Python');
-  await p.locator('.skill-form-row select').nth(0).selectOption('Desirable');
-  await p.click('button:has-text("Add listing")');
-  e = await p.$$eval('.errors li', l => l.map(x => x.textContent));
-  ok(e.some(x => x.includes('Essential')), 'essential error: ' + e);
-  // duplicate
-  await p.click('button:has-text("Add skill") >> nth=-1');
-  await p.locator('.skill-form-row input').nth(1).fill(' PYTHON ');
-  await p.click('button:has-text("Add listing")');
-  e = await p.$$eval('.errors li', l => l.map(x => x.textContent));
-  ok(e.some(x => x.includes('already')), 'duplicate error: ' + e);
-  // blank row
-  await p.locator('.skill-form-row input').nth(1).fill('');
-  await p.click('button:has-text("Add listing")');
-  e = await p.$$eval('.errors li', l => l.map(x => x.textContent));
-  ok(e.some(x => x.includes('Row 2')), 'blank row error: ' + e);
-  ok(await p.locator('.invalid').count() > 0, 'invalid highlight');
-  eq((await store(p)).listings.length, 7, 'saved despite errors');
-  eq(await p.locator('.card label:has-text("Title") input').inputValue(), 'Test Job', 'draft lost on re-render');
-});
-test('M6,M7: employer success', 'valid listing with custom mixed-case skills is scored at once, highlighted, persists', async p => {
-  await tab(p, 'employer');
-  await p.locator('.card label:has-text("Title") input').fill('  Data   Clerk ');
-  await p.locator('.card input[list="dl-sectors"]').fill('Retail');
-  await p.locator('.card input[list="dl-locations"]').fill('Nizwa');
-  await p.locator('.card select').first().selectOption('Job');
-  await p.locator('.skill-form-row input').nth(0).fill(' python ');
-  await p.locator('.skill-form-row select').nth(1).selectOption('Beginner');
-  await p.click('button:has-text("Add listing")');
-  ok(await p.locator('#tab-matches[aria-selected="true"]').count() === 1, 'switched to Matches');
-  const c = await cards(p);
-  eq(c.length, 8);
-  const mine = c.find(x => x.title === 'Data Clerk');
-  ok(mine, 'new card');
-  eq(mine.pct, '100%');
-  ok(await p.locator('.highlight').count() === 1, 'highlighted');
-  ok((await toastText(p)).some(t => /^Added\. Match 100%, rank \d+ of 8$/.test(t)), 'toast ' + (await toastText(p)));
-  await reload(p);
-  eq((await cards(p)).length, 8);
-});
-test('M4: gap report', 'gap report shows Met / Below with current vs required / Missing', async p => {
-  const card = p.locator('.job', { hasText: 'Junior Data Analyst' });
-  await card.locator('button:has-text("Gap report")').click();
-  const txt = await p.textContent('.dialog');
-  ok(/Met/.test(txt) && /Below level/.test(txt) && /Missing/.test(txt));
-  ok(txt.includes('Beginner -> needs Intermediate'), 'below detail (SQL): ' + txt);
-  ok(/Excel/.test(txt) && /Data Analysis/.test(txt) && /Power BI/.test(txt));
-  await p.keyboard.press('Escape');
-  eq(await p.locator('.dialog').count(), 0, 'Esc closes');
-  eq(await p.evaluate(() => document.activeElement.textContent), 'Gap report', 'focus returns');
-});
-test('M8: math drawer', 'math total equals card %, (.5 rounds up) only for exact .5', async p => {
-  for (const c of await cards(p)) {
-    const card = p.locator(`.job[data-id="${c.id}"]`);
-    await card.locator('button:has-text("Show math")').click();
-    const line = await p.locator(`.job[data-id="${c.id}"] .math-total`).textContent();
-    ok(line.endsWith(c.pct) || line.includes('-> ' + c.pct.replace('%', '') + '%'), 'line ' + line + ' vs ' + c.pct);
-    const half = line.includes('(.5 rounds up)');
-    const exact = line.match(/= ([\d.]+) ->/)[1];
-    eq(half, /\.5$/.test(exact), 'half flag for ' + line);
+async function toggleLang(p) { await p.click('.lang-btn'); }
+const NAMES = ['Aisha Al Balushi', 'Khalid Al Harthi', 'Maryam Al Hinai'];
+async function addListing(p, o) {
+  const L = o.ar ? { t: 'المسمى', add: 'إضافة الفرصة', addSkill: 'إضافة مهارة' } : { t: 'Title', add: 'Add listing', addSkill: 'Add skill' };
+  await p.locator(`.card label:has-text("${L.t}") input`).first().fill(o.title);
+  await p.locator('.card input[list="dl-sectors"]').fill(o.sector || 'Retail'); await p.locator('.card input[list="dl-locations"]').fill(o.location || 'Muscat');
+  await p.locator('.card select').first().selectOption(o.type || 'Job');
+  if (o.oman) await p.check('#emp-oman');
+  const rows = o.skills;
+  for (let i = 0; i < rows.length; i++) {
+    if (i > 0) await p.click(`button:has-text("${L.addSkill}") >> nth=-1`);
+    const row = p.locator('.skill-form-row').nth(i);
+    await row.locator('input').fill(rows[i][0]); await row.locator('select').nth(0).selectOption(rows[i][1]); await row.locator('select').nth(1).selectOption(rows[i][2]);
   }
-  const gst = await p.locator('.job', { hasText: 'Guest Services Trainee' }).locator('.math-total').textContent();
-  ok(gst.includes('37.5') && gst.includes('(.5 rounds up)') && gst.includes('38%'), gst);
+  await p.click(`button:has-text("${L.add}")`);
+}
+
+// independent reference (integer remainder rounding, separate from the app)
+function key(n) { return n.trim().split(/\s+/).join(' ').toLowerCase(); }
+const LV = { Beginner: 1, Intermediate: 2, Advanced: 3 };
+function refPct(l, st) {
+  const have = {}; st.skills.forEach(s => { have[key(s.name)] = Math.max(have[key(s.name)] || 0, LV[s.level]); });
+  let e = 0, t = 0;
+  l.skills.forEach(r => { const w = r.need === 'Essential' ? 2 : 1, h = have[key(r.name)] || 0; t += 2 * w; e += h === 0 ? 0 : h >= LV[r.minLevel] ? 2 * w : w; });
+  if (!t) return 0; const q = Math.floor(100 * e / t), rem = 100 * e - q * t; return 2 * rem >= t ? q + 1 : q;
+}
+function refTop(listings, st) {
+  const have = {}; st.skills.forEach(s => { have[key(s.name)] = Math.max(have[key(s.name)] || 0, LV[s.level]); });
+  const g = {};
+  listings.forEach(l => l.skills.forEach(r => { const k = key(r.name), w = r.need === 'Essential' ? 2 : 1, h = have[k] || 0, x = h >= LV[r.minLevel] ? 0 : h === 0 ? w : w / 2; g[k] = g[k] || { g: 0, n: 0 }; if (x > 0) { g[k].g += x; g[k].n++; } }));
+  return Object.keys(g).filter(k => g[k].g > 0).sort((a, b) => g[b].g - g[a].g || g[b].n - g[a].n || (a < b ? -1 : 1)).slice(0, 3);
+}
+const topCards = p => p.$$eval('.top-card', els => els.map(e => ({ skill: e.querySelector('h3').textContent, gain: e.querySelector('.chip').textContent, learn: e.querySelector('p').textContent, course: e.querySelector('.course').textContent })));
+
+// ---------- landing, auth, guards ----------
+test('Landing', 'landing page: hero, 3 steps, 6 features, Omanisation, Vision 2040, footer, buttons', async p => {
+  await p.goto(p.base + '/'); await p.waitForSelector('.hero');
+  ok((await p.textContent('.hero h1')).includes('Know exactly what to learn'));
+  eq(await p.locator('.steps .step').count(), 3); eq(await p.locator('.features .feature').count(), 6);
+  ok((await p.textContent('.band-oman')).includes('never changes a match percentage'));
+  ok((await p.textContent('.vision')).includes('Vision 2040')); ok(await p.isVisible('.footer'));
+  ok(await p.isVisible('.hero-art'), 'hero illustration');
+  ok(await p.isVisible('#nav-login') && await p.isVisible('#nav-register'));
+  await p.click('#nav-register'); await p.waitForSelector('#register-submit'); eq(new URL(p.url()).hash, '#/register');
+  await p.goto(p.base + '/'); await p.click('text=Get started'); eq(new URL(p.url()).hash, '#/register');
+  await p.goto(p.base + '/'); await p.click('#hero-demo'); await p.waitForSelector('.job'); eq(new URL(p.url()).hash, '#/student/matches');
 });
-test('Edge: XSS and long text', 'script tags in names/titles are text; long text does not overflow', async p => {
-  await tab(p, 'profile');
-  await p.fill('#ns-name', '<script>alert(1)</script>'); await p.fill('#ns-major', '<img src=x onerror=alert(2)>');
-  await p.click('button:has-text("Add student")');
-  await tab(p, 'employer');
-  const long = 'A'.repeat(60);
-  await p.locator('.card label:has-text("Title") input').fill('<b>bold</b>' + long.slice(0, 40));
-  await p.locator('.card input[list="dl-sectors"]').fill(long);
-  await p.locator('.card input[list="dl-locations"]').fill('<i>x</i>');
-  await p.locator('.card select').first().selectOption('Internship');
-  await p.locator('.skill-form-row input').nth(0).fill('<u>skill</u>' + 'x'.repeat(20));
-  await p.click('button:has-text("Add listing")');
-  eq(await p.locator('main b, main i, main u, main script, main img').count(), 0, 'html injected');
-  ok((await p.textContent('.highlight')).includes('<b>bold</b>'), 'literal text shown');
-  eq(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, 'horizontal overflow');
-  eq(p.errs.length, 0);
+test('Auth: register student', 'register student, lands in app with 0 skills (all 0%, no NaN); logout; login again', async p => {
+  await register(p, 'student', { name: 'Noor Al Said', major: 'Biology', email: 'noor@test.om' });
+  await p.waitForSelector('.job'); eq(new URL(p.url()).hash, '#/student/matches');
+  eq(await p.$eval('#student-switch', s => s.selectedOptions[0].textContent), 'Noor Al Said');
+  const c = await cards(p); eq(c.length, 7); ok(c.every(x => x.pct === '0%')); ok(!(await p.textContent('body')).includes('NaN'));
+  ok((await toasts(p)).some(t => t.includes('Account created')));
+  await logout(p);
+  await loginAs(p, 'noor@test.om', 'longenough1'); await p.waitForSelector('.job'); eq((await cards(p)).length, 7);
+});
+test('Auth: register employer', 'register employer lands in the employer area with the company name', async p => {
+  await register(p, 'employer', { name: 'Blue Dune Co.', email: 'hr@bluedune.om' });
+  await p.waitForSelector('.card input[list="dl-sectors"]'); eq(new URL(p.url()).hash, '#/employer');
+  ok((await p.textContent('main')).includes('Blue Dune Co.')); ok(await p.isVisible('#emp-oman'));
+  eq(await p.locator('#tab-matches').count(), 0, 'employers have no student tabs');
+});
+test('Auth: register errors', 'empty form, bad email, short password and duplicate email each show a clear error', async p => {
+  await p.goto(p.base + '/#/register'); await p.click('#register-submit');
+  let e = await p.$$eval('.errors li', l => l.map(x => x.textContent)); ok(e.length >= 3, 'empty: ' + e);
+  ok(await p.locator('.invalid').count() >= 3, 'invalid highlight');
+  await p.fill('#au-name', 'A B'); await p.fill('#au-major', 'M'); await p.fill('#au-email', 'not-an-email'); await p.fill('#au-password', 'short'); await p.click('#register-submit');
+  e = await p.$$eval('.errors li', l => l.map(x => x.textContent)); ok(e.some(x => x.includes('valid email')) && e.some(x => x.includes('8 characters')), e.join('|'));
+  await p.fill('#au-email', 'aisha@demo.om'); await p.fill('#au-password', 'longenough1'); await p.click('#register-submit');
+  await p.waitForSelector('.errors'); ok((await p.textContent('.errors')).includes('already registered'));
+  eq(new URL(p.url()).hash, '#/register');
+});
+test('Auth: login errors, logout', 'wrong password stays on login with an error; correct login works; logout returns to landing and kills the session', async p => {
+  await loginAs(p, 'aisha@demo.om', 'wrong-pass-1'); await p.waitForSelector('.errors');
+  ok((await p.textContent('.errors')).includes('Wrong email or password')); eq(new URL(p.url()).hash, '#/login');
+  eq((await api(p, '/api/me')).user, null);
+  await p.fill('#au-password', 'demo1234'); await p.click('#login-submit'); await p.waitForSelector('.job');
+  eq((await api(p, '/api/me')).user.name, 'Aisha Al Balushi');
+  await logout(p); eq(new URL(p.url()).hash, '#/'); eq((await api(p, '/api/me')).user, null);
+  await p.goBack().catch(() => {}); await p.waitForTimeout(300);
+  ok(!(await p.locator('.job').count()), 'app content visible after logout');
+  const cookies = await p.ctx.cookies(); ok(!cookies.some(c => c.name === 'sb_session' && c.value), 'cookie cleared');
+});
+test('Auth: cookie flags', 'session cookie is HttpOnly and SameSite=Lax; not readable from JS', async p => {
+  await demoStudent(p);
+  const c = (await p.ctx.cookies()).find(x => x.name === 'sb_session'); ok(c, 'cookie'); eq([c.httpOnly, c.sameSite], [true, 'Lax']);
+  eq(await p.evaluate(() => document.cookie), '');
+});
+test('Auth: route guards', 'anonymous and wrong-role visitors are redirected; login page redirects when logged in; unknown routes show 404', async p => {
+  for (const h of ['#/student/matches', '#/student/profile', '#/student/whatif', '#/student/top3', '#/employer']) {
+    await p.goto(p.base + '/' + h); await p.waitForSelector('#login-submit'); eq(new URL(p.url()).hash, '#/login', h);
+  }
+  await demoStudent(p);
+  await p.goto(p.base + '/#/employer'); await p.waitForSelector('.job'); eq(new URL(p.url()).hash, '#/student/matches', 'student -> employer redirect');
+  await p.evaluate(() => { location.hash = '#/login'; }); await p.waitForSelector('.job'); eq(new URL(p.url()).hash, '#/student/matches');
+  await p.evaluate(() => { location.hash = '#/register'; }); await p.waitForSelector('.job');
+  await logout(p); await demoEmployer(p);
+  await p.evaluate(() => { location.hash = '#/student/top3'; }); await p.waitForSelector('.card input[list="dl-sectors"]'); eq(new URL(p.url()).hash, '#/employer', 'employer -> student redirect');
+  for (const h of ['#/nope', '#/student/xyz', '#/student/matches/extra', '#/employer/x']) {
+    await p.evaluate(x => { location.hash = x; }, h); await p.waitForSelector('text=Page not found'); ok(await p.isVisible('text=Go to home'), h);
+  }
+  await p.click('text=Go to home'); await p.waitForSelector('.hero');
+  eq((await p.evaluate(() => fetch('/api/students').then(r => r.status))), 200, 'still logged in as employer after navigation');
+});
+test('Auth: Enter key + demo employer', 'Enter submits the login form; demo employer button works', async p => {
+  await p.goto(p.base + '/#/login'); await p.fill('#au-email', 'khalid@demo.om'); await p.fill('#au-password', 'demo1234'); await p.press('#au-password', 'Enter');
+  await p.waitForSelector('.job'); eq((await api(p, '/api/me')).user.name, 'Khalid Al Harthi');
+  await logout(p); await demoEmployer(p); eq((await api(p, '/api/me')).user.role, 'employer');
 });
 
-// ---------- Phase 4 ----------
-const topCards = p => p.$$eval('.top-card', els => els.map(e => ({ skill: e.querySelector('h3').textContent, gain: e.querySelector('.chip').textContent, learn: e.querySelector('p').textContent, course: e.querySelector('.course').textContent })));
-test('M5,M9: Top 3 golden', 'Top 3 for s1, s2, s3 equals golden, with course cards', async p => {
-  await tab(p, 'top3');
+// ---------- student area: challenge checklist ----------
+test('Challenge: seed + sort + switcher', '3 students, 7 listings in 7 sectors, sorted high to low, student switcher gives golden numbers', async p => {
+  await demoStudent(p);
+  const c = await cards(p);
+  eq(c.map(x => x.pct), ['100%', '50%', '50%', '43%', '38%', '38%', '17%']); eq(c[0].title, 'Software Developer Intern');
+  eq(c.map(x => x.pts), ['8 / 8 pts', '4 / 8 pts', '3 / 6 pts', '3 / 7 pts', '3 / 8 pts', '3 / 8 pts', '1 / 6 pts']);
+  eq(await p.$$eval('#student-switch option', o => o.map(x => x.textContent)), NAMES);
+  const ls = (await api(p, '/api/listings')).listings; eq(ls.length, 7); eq(new Set(ls.map(l => l.sector)).size, 7);
+  await switchTo(p, 'Khalid Al Harthi'); eq((await cards(p)).map(x => x.pct), ['100%', '50%', '33%', '33%', '29%', '25%', '13%']);
+  await switchTo(p, 'Maryam Al Hinai'); eq((await cards(p)).map(x => x.pct), ['100%', '83%', '63%', '63%', '63%', '14%', '0%']);
+  eq((await summary(p)).trim(), '7 listings - 2 at 70% or more');
+  ok(await p.isVisible('.badge-demo'), 'Demo mode label');
+});
+test('Challenge: scoring rules end to end', 'Essential=2, Desirable=1; full/half/zero; PRD examples A (40%) and C (37.5 -> 38%) via employer listing and student profile', async p => {
+  await register(p, 'student', { name: 'Rule Checker', major: 'X', email: 'rules@test.om' }); await p.waitForSelector('.job');
+  await goTab(p, 'profile', '#pf-skill');
+  for (const [n, l] of [['Python', 'Intermediate'], ['SQL', 'Beginner']]) { await p.fill('#pf-skill', n); await p.selectOption('.card:has(#pf-skill) .row select', l); await p.click('button:has-text("Add skill")'); await p.waitForSelector(`button[aria-label="Remove ${n}"]`); }
+  await logout(p); await demoEmployer(p);
+  await addListing(p, { title: 'A Example', skills: [['Python', 'Essential', 'Advanced'], ['SQL', 'Essential', 'Intermediate'], ['Excel', 'Desirable', 'Beginner']] });
+  await p.waitForSelector('.scored');
+  await addListing(p, { title: 'C Example', skills: [['Python', 'Essential', 'Advanced'], ['SQL', 'Essential', 'Beginner'], ['Excel', 'Essential', 'Beginner'], ['Power BI', 'Desirable', 'Beginner'], ['Teamwork', 'Desirable', 'Beginner']] });
+  await logout(p); await loginAs(p, 'rules@test.om', 'longenough1'); await p.waitForSelector('.job');
+  const c = await cards(p);
+  eq(c.find(x => x.title === 'A Example').pct, '40%'); eq(c.find(x => x.title === 'A Example').pts, '2 / 5 pts');
+  eq(c.find(x => x.title === 'C Example').pct, '38%'); eq(c.find(x => x.title === 'C Example').pts, '3 / 8 pts');
+  await p.locator('.job', { hasText: 'A Example' }).locator('button:has-text("Show math")').click();
+  const txt = await p.textContent('.job:has-text("A Example") .drawer'); ok(txt.includes('1 / 2') && txt.includes('0 / 1') && txt.includes('Earned 2 / Total 5'), txt);
+  await p.locator('.job', { hasText: 'C Example' }).locator('button:has-text("Show math")').click();
+  const line = await p.textContent('.job:has-text("C Example") .math-total'); ok(line.includes('37.5') && line.includes('(.5 rounds up)') && line.includes('38%'), line);
+});
+test('M4: gap report + math drawer', 'gap report shows Met / Below (current vs required) / Missing; math total equals card %; .5 note only when exact', async p => {
+  await demoStudent(p);
+  await p.locator('.job', { hasText: 'Junior Data Analyst' }).locator('button:has-text("Gap report")').click();
+  const txt = await p.textContent('.dialog'); ok(/Met/.test(txt) && /Below level/.test(txt) && /Missing/.test(txt));
+  ok(txt.includes('Beginner -> needs Intermediate'), txt); ok(/Excel/.test(txt) && /Data Analysis/.test(txt) && /Power BI/.test(txt));
+  await p.keyboard.press('Escape'); eq(await p.locator('.dialog').count(), 0); eq(await p.evaluate(() => document.activeElement.textContent), 'Gap report', 'focus returns');
+  for (const c of await cards(p)) {
+    await p.locator(`.job[data-id="${c.id}"] button:has-text("Show math")`).click();
+    const line = await p.textContent(`.job[data-id="${c.id}"] .math-total`);
+    ok(line.includes('-> ' + c.pct), line + ' vs ' + c.pct);
+    eq(line.includes('(.5 rounds up)'), /= [\d.]*\.5 ->/.test(line), line);
+  }
+});
+test('M1: profile persists', 'add skill (dup case = update, no duplicate), change level, remove, edit name/major; all survive reload', async p => {
+  await demoStudent(p); await goTab(p, 'profile', '#pf-skill');
+  const n0 = await p.locator('.skill-row').count();
+  await p.fill('#pf-skill', '  Power   BI '); await p.click('button:has-text("Add skill")'); await p.waitForSelector('button[aria-label="Remove Power BI"]');
+  eq(await p.locator('.skill-row').count(), n0 + 1);
+  for (const v of ['POWER bi', ' power  bi']) { await p.fill('#pf-skill', v); await p.selectOption('.card:has(#pf-skill) .row select', 'Advanced'); await p.click('button:has-text("Add skill")'); }
+  await p.waitForTimeout(300); eq(await p.locator('.skill-row').count(), n0 + 1, 'duplicate created'); ok((await toasts(p)).some(t => t.includes('Updated')));
+  await p.fill('#pf-name', 'Aisha Edited'); await p.press('#pf-name', 'Tab'); await p.fill('#pf-major', 'Data Science'); await p.press('#pf-major', 'Tab'); await p.waitForTimeout(300);
+  await p.reload(); await p.waitForSelector('#pf-name');
+  eq(await p.inputValue('#pf-name'), 'Aisha Edited'); eq(await p.inputValue('#pf-major'), 'Data Science');
+  const me = (await api(p, '/api/students')).students.find(s => s.name === 'Aisha Edited'); eq(me.skills.filter(s => s.name.toLowerCase() === 'power bi').length, 1);
+  eq(me.skills.find(s => s.name.toLowerCase() === 'power bi').level, 'Advanced');
+  await p.click('button[aria-label="Remove Power BI"]'); await p.waitForTimeout(300); await p.reload(); await p.waitForSelector('#pf-skill'); eq(await p.locator('.skill-row').count(), n0);
+  await p.fill('#pf-name', '   '); await p.press('#pf-name', 'Tab'); ok(await p.isVisible('.errors')); eq((await api(p, '/api/students')).students[0].name, 'Aisha Edited');
+});
+test('Demo mode: read-only others', 'viewing another student: profile inputs disabled, note shown, What-If Save disabled, own data untouched', async p => {
+  await demoStudent(p); await switchTo(p, 'Khalid Al Harthi'); await goTab(p, 'profile', '#pf-skill');
+  ok(await p.isDisabled('#pf-name') && await p.isDisabled('#pf-skill')); ok((await p.textContent('.note')).includes('Khalid Al Harthi'));
+  await p.click('.note button'); eq(await p.$eval('#student-switch', s => s.selectedOptions[0].textContent), 'Aisha Al Balushi'); ok(!(await p.isDisabled('#pf-name')));
+  await switchTo(p, 'Maryam Al Hinai'); await goTab(p, 'whatif', '#wi-skill');
+  await p.fill('#wi-skill', 'Python'); await p.click('button:has-text("Apply change")'); ok(await p.isDisabled('button:has-text("Save to profile")'));
+  const r = await p.evaluate(async () => (await fetch('/api/students/3', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: 'Hacked', major: 'x', skills: [] }) })).status);
+  eq(r, 403, 'server refuses editing another student');
+});
+test('M5: Top 3 + courses', 'Top 3 equals golden for each student, courses (<=2, free first, new tab) with fallback, filters do not apply, reacts to profile', async p => {
+  await demoStudent(p); await goTab(p, 'top3', '.top-card');
   let t = await topCards(p);
   eq(t.map(x => x.skill), ['Communication', 'Customer Service', 'Data Analysis']);
   eq(t.map(x => x.gain), ['+5 pts across 3 listings', '+4 pts across 2 listings', '+3 pts across 2 listings']);
   eq(t.map(x => x.learn), ['Learn to: Advanced', 'Learn to: Intermediate', 'Learn to: Beginner']);
-  ok(t[0].course.includes('Group Communication, Teamwork and Leadership') || t[0].course.includes('Workplace Communication'), 'Communication courses: ' + t[0].course);
-  ok(t[2].course.includes('Data Analysis with Python') && t[2].course.includes('Free'), 'course');
-  await selectStudent(p, 's2'); t = await topCards(p);
-  eq(t.map(x => x.skill), ['Customer Service', 'Problem Solving', 'Data Analysis']);
-  await selectStudent(p, 's3'); t = await topCards(p);
-  eq(t.map(x => x.skill), ['Problem Solving', 'SQL', 'Safety (HSE)']);
-  ok(t[1].course.includes('CS50 SQL'), 'SQL course: ' + t[1].course);
-  ok(t[2].course.includes('Search for a Safety (HSE) course'), 'fallback text kept: ' + t[2].course);
+  const links = await p.$$eval('.top-card', cs => cs.map(c => [...c.querySelectorAll('a.course-link')].map(a => ({ href: a.href, target: a.target, rel: a.rel }))));
+  eq(links.map(l => l.length), [2, 1, 0]); for (const l of links.flat()) { ok(l.href.startsWith('https://') && l.target === '_blank' && l.rel.includes('noopener')); }
+  ok(t[2].course.includes('Data Analysis with Python'), 'old suggestion kept');
+  await switchTo(p, 'Khalid Al Harthi'); eq((await topCards(p)).map(x => x.skill), ['Customer Service', 'Problem Solving', 'Data Analysis']);
+  await switchTo(p, 'Maryam Al Hinai'); t = await topCards(p); eq(t.map(x => x.skill), ['Problem Solving', 'SQL', 'Safety (HSE)']);
+  ok(t[1].course.includes('CS50 SQL')); ok(t[2].course.includes('Search for a Safety (HSE) course'));
   ok((await p.textContent('main')).includes('filters do not apply'));
+  await switchTo(p, 'Aisha Al Balushi'); const before = await topCards(p);
+  await goTab(p, 'matches', '.job'); await p.selectOption('select[aria-label="Sector"]', 'Retail'); await p.check('#f-oman');
+  await goTab(p, 'top3', '.top-card'); eq(await topCards(p), before, 'Top 3 changed by filters');
+  await goTab(p, 'profile', '#pf-skill'); await p.fill('#pf-skill', 'Data Analysis'); await p.selectOption('.card:has(#pf-skill) .row select', 'Beginner'); await p.click('button:has-text("Add skill")'); await p.waitForTimeout(300);
+  await goTab(p, 'top3', '.top-card'); ok(!(await topCards(p)).some(x => x.skill === 'Data Analysis'), 'Top 3 did not change after adding a skill');
 });
-test('M5: Top 3 reacts to profile', 'adding a skill in Profile changes Top 3', async p => {
-  await tab(p, 'profile');
-  await p.fill('#pf-skill', 'Data Analysis'); await p.selectOption('.card:has(#pf-skill) .row select', 'Beginner');
-  await p.click('button:has-text("Add skill")');
-  await tab(p, 'top3');
-  ok(!(await topCards(p)).some(x => x.skill === 'Data Analysis'), 'Data Analysis still in Top 3');
-});
-test('M5,Edge: Top 3 empty state and 0 skills', 'full-skill student sees empty message; 0-skill student sees 3 cards', async p => {
-  await tab(p, 'profile');
-  await p.fill('#ns-name', 'Nobody'); await p.fill('#ns-major', 'X'); await p.click('button:has-text("Add student")');
-  await tab(p, 'top3');
-  eq((await topCards(p)).length, 3);
-  // give the student every requirement at Advanced
-  const st = await store(p);
-  const names = [...new Set(st.listings.flatMap(l => l.skills.map(s => s.name)))];
-  await tab(p, 'profile');
-  for (const n of names) {
-    await p.fill('#pf-skill', n); await p.selectOption('.card:has(#pf-skill) .row select', 'Advanced');
-    await p.click('button:has-text("Add skill")');
-  }
-  await tab(p, 'top3');
-  ok((await p.textContent('main')).includes('You meet every requirement.'), 'empty state');
-});
-
-// ---------- Phase 5 ----------
-const titles = p => p.$$eval('.job .job-title', e => e.map(x => x.textContent));
-const summary = p => p.textContent('[role=status]');
-test('M9: filters and search', 'keyword, sector, type filters, combine, Clear, empty state, summary counts', async p => {
-  eq((await summary(p)).trim(), '7 listings - 2 at 70% or more'.replace('2 at', '1 at'), 'initial summary');
-  await p.fill('input[type=search]', '  POWER   bi ');
-  eq(await titles(p), ['Junior Data Analyst']);
+test('M9: filters + search', 'keyword, sector, type, combined, Omanisation-only, Clear, empty state, summary counts', async p => {
+  await demoStudent(p);
+  await p.fill('input[type=search]', '  POWER   bi '); eq(await titles(p), ['Junior Data Analyst']);
   await p.fill('input[type=search]', 'duqm'); eq(await titles(p), ['Network Support Technician']);
-  await p.fill('input[type=search]', 'cybersecurity'); eq(await titles(p), ['Network Support Technician']);
-  await p.fill('input[type=search]', 'zzzz');
-  ok((await p.textContent('main')).includes('No listings match your filters.'), 'empty state');
-  eq((await summary(p)).trim(), '0 listings - 0 at 70% or more');
-  await p.click('button:has-text("Clear")');
-  eq((await titles(p)).length, 7);
-  await p.selectOption('select[aria-label="Sector"]', 'Retail'); eq(await titles(p), ['Customer Experience Intern']);
-  await p.selectOption('select[aria-label="Sector"]', ''); await p.selectOption('select[aria-label="Type"]', 'Internship');
-  eq((await titles(p)).length, 3);
-  await p.selectOption('select[aria-label="Sector"]', 'Technology');
-  eq(await titles(p), ['Software Developer Intern']);
-  await p.selectOption('select[aria-label="Type"]', 'Job'); // Technology + Job = none
-  eq((await titles(p)).length, 0);
+  await p.fill('input[type=search]', 'zzzz'); ok((await p.textContent('main')).includes('No listings match your filters.')); eq((await summary(p)).trim(), '0 listings - 0 at 70% or more');
   await p.click('button:has-text("Clear")'); eq((await titles(p)).length, 7);
+  await p.selectOption('select[aria-label="Sector"]', 'Retail'); eq(await titles(p), ['Customer Experience Intern']);
+  await p.selectOption('select[aria-label="Sector"]', ''); await p.selectOption('select[aria-label="Type"]', 'Internship'); eq((await titles(p)).length, 3);
+  await p.selectOption('select[aria-label="Type"]', ''); await p.check('#f-oman'); eq((await titles(p)).sort(), ['Customer Experience Intern', 'Junior Accountant', 'Logistics Coordinator']);
+  await p.selectOption('select[aria-label="Type"]', 'Internship'); eq(await titles(p), ['Customer Experience Intern']); eq((await summary(p)).trim(), '1 listings - 0 at 70% or more');
+  await p.click('button:has-text("Clear")'); eq(await p.locator('#f-oman').isChecked(), false);
 });
-test('M5,M9: Top 3 ignores filters', 'Top 3 identical before/after applying a filter', async p => {
-  await tab(p, 'top3'); const a = await topCards(p);
-  await tab(p, 'matches'); await p.selectOption('select[aria-label="Sector"]', 'Retail');
-  await tab(p, 'top3'); eq(await topCards(p), a);
+test('M10: What-If', 'preview changes %/rank/counter without touching the database; Clear discards; Save persists and updates Matches; switching clears', async p => {
+  await demoStudent(p); await goTab(p, 'whatif', '#wi-skill');
+  const before = JSON.stringify(await api(p, '/api/students'));
+  await p.fill('#wi-skill', 'Communication'); await p.selectOption('.card:has(#wi-skill) .row select', 'Advanced'); await p.click('button:has-text("Apply change")');
+  const rows = await p.$$eval('.table-wide tbody tr', r => r.map(x => ({ t: x.cells[0].textContent, pct: x.cells[1].textContent.replace(/\s+/g, ' ').trim(), rank: x.cells[2].textContent.replace(/\s+/g, ' ').trim() })));
+  const lc = rows.find(x => x.t === 'Logistics Coordinator'); ok(lc.pct.startsWith('38% -> 63%'), lc.pct); ok(/up \d/.test(lc.rank), lc.rank);
+  ok((await p.textContent('.counter')).includes('1 -> 1'));
+  eq(JSON.stringify(await api(p, '/api/students')), before, 'DB changed by preview');
+  await goTab(p, 'matches', '.job'); eq((await cards(p)).map(x => x.pct), ['100%', '50%', '50%', '43%', '38%', '38%', '17%']);
+  await goTab(p, 'whatif', '#wi-skill'); await p.click('button:has-text("Clear")'); eq(await p.locator('.skill-list li').count(), 0); eq(JSON.stringify(await api(p, '/api/students')), before);
+  await p.fill('#wi-skill', 'Communication'); await p.selectOption('.card:has(#wi-skill) .row select', 'Advanced'); await p.click('button:has-text("Apply change")');
+  await switchTo(p, 'Khalid Al Harthi'); eq(await p.locator('.skill-list li').count(), 0, 'draft not cleared on switch'); await switchTo(p, 'Aisha Al Balushi');
+  await p.fill('#wi-skill', 'Communication'); await p.selectOption('.card:has(#wi-skill) .row select', 'Advanced'); await p.click('button:has-text("Apply change")');
+  await p.click('button:has-text("Save to profile")'); await p.waitForFunction(() => document.querySelectorAll('.skill-list li').length === 0); ok((await toasts(p)).includes('Saved to profile.'));
+  await p.reload(); await p.waitForSelector('#wi-skill');
+  ok((await api(p, '/api/students')).students[0].skills.some(s => s.name === 'Communication' && s.level === 'Advanced'));
+  await goTab(p, 'matches', '.job'); eq((await cards(p)).find(x => x.title === 'Logistics Coordinator').pct, '63%');
+  await goTab(p, 'top3', '.top-card'); ok(!(await topCards(p)).some(x => x.skill === 'Communication'));
 });
-test('M9: AR/EN + RTL', 'AR toggle flips dir/lang, labels, titles; survives reload; EN returns', async p => {
-  await p.click('button[aria-label="Language"]');
-  eq(await p.evaluate(() => [document.documentElement.lang, document.documentElement.dir]), ['ar', 'rtl']);
-  ok((await p.textContent('#tab-matches')).trim() === 'المطابقات');
-  eq((await titles(p))[0], 'متدرب مطور برمجيات');
-  ok((await p.textContent('.job')).includes('التقنية - مسقط'), 'sector/location AR');
-  ok(/^[0-9]+%$/.test((await p.textContent('.pct')).trim()), 'Latin digits');
-  eq((await store(p)).lang, 'ar');
-  await reload(p);
-  eq(await p.evaluate(() => document.documentElement.dir), 'rtl', 'dir after reload');
-  eq((await titles(p))[0], 'متدرب مطور برمجيات');
-  await p.click('button[aria-label="اللغة"]');
-  eq(await p.evaluate(() => document.documentElement.dir), 'ltr');
-  eq((await titles(p))[0], 'Software Developer Intern');
-});
-test('M9,Edge: Arabic search', 'Arabic keywords find listings by skill, sector, location, title', async p => {
-  await p.click('button[aria-label="Language"]');
-  await p.fill('input[type=search]', 'إكسل'); eq((await titles(p)).length, 3);
-  await p.fill('input[type=search]', 'الطاقة'); eq((await titles(p)).length, 1);
-  await p.fill('input[type=search]', 'مسقط'); eq((await titles(p)).length, 4);
-  await p.fill('input[type=search]', 'محاسب'); eq((await titles(p)).length, 1);
-  await p.fill('input[type=search]', 'excel'); eq((await titles(p)).length, 3, 'English still works in AR mode');
-});
-test('M9: AR on every tab', 'every tab renders in AR with Arabic labels, math/gap/top3 translated', async p => {
-  await p.click('button[aria-label="Language"]');
-  await p.locator('.job').first().locator('button').nth(1).click();
-  ok((await p.textContent('.math-total')).includes('المكتسب'), 'math AR');
-  await p.locator('.job').first().locator('button').first().click();
-  ok((await p.textContent('.dialog')).includes('مستوفاة'), 'gap AR'); await p.keyboard.press('Escape');
-  await tab(p, 'top3'); ok((await p.textContent('.top-card')).includes('تعلّم حتى'), 'top3 AR');
-  await tab(p, 'profile'); ok((await p.textContent('main')).includes('اسم المهارة'));
-  await tab(p, 'employer'); ok((await p.textContent('main')).includes('إضافة فرصة'));
-  await p.click('button:has-text("إضافة الفرصة")');
-  ok((await p.textContent('.errors')).includes('أدخل المسمى'), 'errors AR');
-  eq(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
-});
-test('M9,Edge: AR toast + Arabic input', 'Arabic student/listing input shown as typed; toast in Arabic', async p => {
-  await p.click('button[aria-label="Language"]');
-  await tab(p, 'profile');
-  await p.fill('#ns-name', 'فاطمة الكندي'); await p.fill('#ns-major', 'هندسة'); await p.click('button:has-text("إضافة طالب")');
-  await p.fill('#pf-skill', 'برمجة'); await p.click('button:has-text("إضافة مهارة")');
-  await tab(p, 'employer');
-  await p.locator('.card label:has-text("المسمى") input').fill('مهندس');
-  await p.locator('.card input[list="dl-sectors"]').fill('Energy'); await p.locator('.card input[list="dl-locations"]').fill('نزوى');
-  await p.locator('.card select').first().selectOption('Job');
-  await p.locator('.skill-form-row input').nth(0).fill('برمجة');
-  await p.click('button:has-text("إضافة الفرصة")');
-  ok((await toastText(p)).some(t => /^تمت الإضافة\. المطابقة 100%، المرتبة 1 من 8$/.test(t)), 'AR toast ' + (await toastText(p)));
-  ok((await titles(p)).includes('مهندس'));
+test('Omanisation', 'exactly the 3 declared seed roles carry the single Omanisation badge (no Vision badge); tag changes no percentage or order', async p => {
+  await demoStudent(p);
+  eq((await p.$$eval('.job', e => e.filter(x => x.querySelector('.badge-oman')).map(x => x.querySelector('.job-title').textContent))).sort(), ['Customer Experience Intern', 'Junior Accountant', 'Logistics Coordinator']);
+  eq(await p.locator('.badge-vision').count(), 0, 'old Vision badge must be gone'); eq(await p.locator('.job .badge-oman').count(), 3, 'one badge per tagged job');
+  ok((await p.locator('.badge-oman').first().getAttribute('title')).includes('never changes the match score'));
+  eq((await cards(p)).map(x => x.pct), ['100%', '50%', '50%', '43%', '38%', '38%', '17%'], 'golden order changed by tag');
+  await logout(p); await demoEmployer(p);
+  const sk = [['Excel', 'Essential', 'Intermediate'], ['SQL', 'Desirable', 'Beginner']];
+  await addListing(p, { title: 'Twin Tagged', oman: true, skills: sk }); await p.waitForSelector('.scored');
+  await addListing(p, { title: 'Twin Plain', skills: sk }); await p.waitForFunction(() => document.querySelectorAll('.my-listing').length === 9);
+  const rows = await p.$$eval('.scored-row', r => r.map(x => x.textContent)); eq(rows.length, 3);
+  await logout(p); await demoStudent(p);
+  const c = await cards(p), a = c.find(x => x.title === 'Twin Tagged'), b = c.find(x => x.title === 'Twin Plain'); eq([a.pct, a.pts], [b.pct, b.pts]);
+  ok(c.indexOf(b) < c.indexOf(a), 'equal score: order falls back to title A-Z, tag has no effect');
+  eq(await p.locator('.job:has-text("Twin Tagged") .badge-oman').count(), 1); eq(await p.locator('.job:has-text("Twin Plain") .badge-oman').count(), 0);
 });
 
-// ---------- Phase 6 ----------
-const wiRows = p => p.$$eval('.table-wide tbody tr', r => r.map(x => ({ id: x.dataset.id, t: x.cells[0].textContent, pct: x.cells[1].textContent.replace(/\s+/g, ' ').trim(), rank: x.cells[2].textContent.replace(/\s+/g, ' ').trim() })));
-async function wiApply(p, name, level) {
-  await p.fill('#wi-skill', name);
-  await p.selectOption('.card:has(#wi-skill) .row select', level);
-  await p.click('button:has-text("Apply change")');
-}
-test('M10: What-If preview', 'apply Communication=Intermediate: new %, rank moves, counter; localStorage unchanged', async p => {
-  const before = JSON.stringify(await store(p));
-  await selectStudent(p, 's2'); await tab(p, 'whatif');
-  const before2 = JSON.stringify(await store(p));
-  const r0 = await wiRows(p);
-  await wiApply(p, 'Problem Solving', 'Intermediate');
-  eq(JSON.stringify(await store(p)), before2, 'storage changed by preview');
-  const r1 = await wiRows(p);
-  const sdi = r1.find(x => x.t === 'Software Developer Intern');
-  ok(sdi.pct.startsWith('13% -> '), sdi.pct);
-  ok(!sdi.pct.startsWith('13% -> 13%'), 'pct did not change: ' + sdi.pct);
-  ok(r1.some(x => /up \d/.test(x.rank)) || r1.some(x => /same/.test(x.rank)), 'rank text');
-  eq((await p.textContent('.counter')).trim().startsWith('Jobs at 70% or more: 1 -> '), true);
-  // sorted by what-if rank
-  const nextRanks = r1.map(x => +x.rank.match(/-> #(\d+)/)[1]); eq(nextRanks, [1, 2, 3, 4, 5, 6, 7]);
-  // real Matches unchanged
-  await tab(p, 'matches');
-  eq((await cards(p)).map(x => x.pct), ['100%', '50%', '33%', '33%', '29%', '25%', '13%']);
-  // Clear discards
-  await tab(p, 'whatif'); await p.click('button:has-text("Clear")');
-  eq(await wiRows(p), r0);
-  eq(await p.locator('.skill-list li').count(), 0);
-  eq(JSON.stringify(await store(p)), before2);
-});
-test('M10: What-If remove change', 'draft change list: remove one change, "None" removes a skill in the copy', async p => {
-  await tab(p, 'whatif');
-  await wiApply(p, 'English', ''); // Aisha loses English (A): hurts l1/l3/l5/l6...
-  const r = await wiRows(p);
-  ok(r.some(x => { const m = x.pct.match(/(\d+)% -> (\d+)%/); return +m[2] < +m[1]; }), 'some % must drop');
-  await p.click('button[aria-label^="Remove change"]');
-  ok((await p.textContent('.card:has(#wi-skill)')).includes('No changes yet.'));
-  eq(JSON.stringify((await store(p)).students[0].skills.some(s => s.name === 'English')), 'true');
-});
-test('M10,M7: What-If Save', 'Save writes draft to the real student, updates Matches and Top 3, persists, clears draft', async p => {
-  await tab(p, 'whatif');
-  await wiApply(p, 'Communication', 'Advanced');
-  await p.click('button:has-text("Save to profile")');
-  ok((await toastText(p)).includes('Saved to profile.'));
-  eq(await p.locator('.skill-list li').count(), 0, 'draft cleared');
-  await reload(p);
-  ok((await store(p)).students[0].skills.some(s => s.name === 'Communication' && s.level === 'Advanced'));
-  await tab(p, 'top3'); ok(!(await topCards(p)).some(x => x.skill === 'Communication'), 'Top 3 not updated');
-  await tab(p, 'matches'); const c = await cards(p);
-  eq(c.find(x => x.title === 'Logistics Coordinator').pct, '63%'); // 5/8
-});
-test('M10: What-If cleared on student switch', 'switching student clears the draft', async p => {
-  await tab(p, 'whatif'); await wiApply(p, 'SQL', 'Advanced');
-  eq(await p.locator('.skill-list li').count(), 1);
-  await selectStudent(p, 's2');
-  eq(await p.locator('.skill-list li').count(), 0);
-});
-test('M10,Edge: What-If validation', 'empty skill name shows an error and adds no change', async p => {
-  await tab(p, 'whatif'); await p.click('button:has-text("Apply change")');
-  ok(await p.isVisible('.errors')); eq(await p.locator('.skill-list li').count(), 0);
-});
-test('N1: 70% counter on Matches', 'Matches summary counts listings at 70%+ (real and filtered)', async p => {
-  await selectStudent(p, 's3');
-  eq((await summary(p)).trim(), '7 listings - 2 at 70% or more');
-  await p.selectOption('select[aria-label="Sector"]', 'Retail');
-  eq((await summary(p)).trim(), '1 listings - 1 at 70% or more');
-});
-
-// ---------- Phase 7 ----------
-test('M7: Reset', 'Reset needs confirm, restores seed (listings, students, skills), keeps language', async p => {
-  await tab(p, 'profile'); await p.fill('#ns-name', 'Temp'); await p.fill('#ns-major', 'T'); await p.click('button:has-text("Add student")');
-  await p.click('button[aria-label="Language"]');
-  await p.click('button:has-text("البيانات")'); await p.click('button:has-text("إعادة إلى البيانات الأولية")');
-  ok(await p.locator('.dialog').count() === 2, 'confirm dialog opened');
-  await p.keyboard.press('Escape'); // cancel confirm
-  eq((await store(p)).students.length, 4, 'reset ran without confirm');
-  await p.click('button:has-text("إعادة إلى البيانات الأولية")'); await p.click('button:has-text("نعم، أعد الضبط")');
-  const s = await store(p);
-  eq([s.students.length, s.listings.length, s.lang, s.activeStudentId], [3, 7, 'ar', 's1']);
-  await reload(p); eq((await store(p)).students.length, 3);
-});
-test('N2: Export', 'Export JSON downloads skillbridge-data.json with students and listings', async p => {
-  await p.click('button:has-text("Data")');
-  const [dl] = await Promise.all([p.waitForEvent('download'), p.click('button:has-text("Export JSON")')]);
-  eq(dl.suggestedFilename(), 'skillbridge-data.json');
-  const j = JSON.parse(fs.readFileSync(await dl.path(), 'utf8'));
-  eq([j.students.length, j.listings.length], [3, 7]);
-});
-test('N2,Edge: Import bad JSON', 'bad JSON, wrong shape, bad enum: errors shown, nothing changes', async p => {
-  const before = JSON.stringify(await store(p));
-  await p.click('button:has-text("Data")');
-  for (const bad of ['{oops', '{"students":[]}', JSON.stringify({ students: [{ name: 'A', major: 'B', skills: [{ name: 'x', level: 'Expert' }] }], listings: [{ title: '' }] })]) {
-    await p.fill('#import-text', bad); await p.click('button:has-text("Import") >> nth=-1').catch(() => {});
-    await p.locator('.dialog >> button', { hasText: /^Import$/ }).click();
-    ok(await p.locator('.dialog .errors li').count() > 0, 'no errors shown for ' + bad);
-    eq(await p.locator('.dialog').count(), 1, 'confirm opened for invalid input');
-  }
-  ok((await p.textContent('.dialog .errors')).length > 10);
-  eq(JSON.stringify(await store(p)), before);
-});
-test('N2: Import valid', 'valid import (judge data) with confirm replaces data; scores match reference', async p => {
-  const data = { students: [{ name: 'Judge Student', major: 'Math', skills: [{ name: ' python ', level: 'Intermediate' }, { name: 'SQL', level: 'Beginner' }] }],
-    listings: [{ title: 'Judge Job', sector: 'Energy', location: 'Muscat', type: 'Job', skills: [{ name: 'Python', need: 'Essential', minLevel: 'Advanced' }, { name: 'SQL', need: 'Essential', minLevel: 'Intermediate' }, { name: 'Excel', need: 'Desirable', minLevel: 'Beginner' }] }] };
-  await p.click('button:has-text("Data")');
-  await p.fill('#import-text', JSON.stringify(data));
-  await p.locator('.dialog >> button', { hasText: /^Import$/ }).click();
-  await p.click('button:has-text("Yes, import")');
-  const c = await cards(p);
-  eq(c.map(x => [x.title, x.pct]), [['Judge Job', '40%']]); // PRD example A
-  eq(await p.$eval('header select', s => s.selectedOptions[0].textContent), 'Judge Student');
-  await reload(p); eq((await cards(p)).length, 1);
-});
-test('N3: Vision 2040 badge', 'badge on Energy, Logistics, Tourism listings only', async p => {
-  const v = await p.$$eval('.job', e => e.map(x => [x.querySelector('.job-title').textContent, !!x.querySelector('.badge-vision')]));
-  const withBadge = v.filter(x => x[1]).map(x => x[0]).sort();
-  eq(withBadge, ['Guest Services Trainee', 'Junior Data Analyst', 'Logistics Coordinator']);
-});
-test('Keyboard: dialogs', 'Esc closes, Tab stays inside, focus returns to opener', async p => {
-  await p.click('button:has-text("Data")');
-  const inside = async () => p.evaluate(() => !!document.activeElement.closest('.dialog'));
-  for (let i = 0; i < 12; i++) { await p.keyboard.press('Tab'); ok(await inside(), 'focus escaped on tab ' + i); }
-  for (let i = 0; i < 4; i++) { await p.keyboard.press('Shift+Tab'); ok(await inside(), 'focus escaped on shift-tab'); }
-  await p.keyboard.press('Escape');
-  eq(await p.locator('.dialog').count(), 0);
-  eq(await p.evaluate(() => document.activeElement.textContent), 'Data');
-  // nested: reset confirm closes first, then data dialog
-  await p.click('button:has-text("Data")'); await p.click('button:has-text("Reset to seed")');
-  eq(await p.locator('.dialog').count(), 2);
-  await p.keyboard.press('Escape'); eq(await p.locator('.dialog').count(), 1);
-  await p.keyboard.press('Escape'); eq(await p.locator('.dialog').count(), 0);
-});
-
-// ---------- Phase 9 ----------
-test('Courses', 'Top 3 shows up to 2 real course links (free first, new tab, noopener); old suggestion / fallback kept', async p => {
-  await tab(p, 'top3');
-  const info = await p.$$eval('.top-card', cs => cs.map(c => ({ skill: c.querySelector('h3').textContent, links: [...c.querySelectorAll('a.course-link')].map(a => ({ href: a.href, target: a.target, rel: a.rel, text: a.textContent })), text: c.querySelector('.course').textContent })));
-  eq(info.map(x => x.skill), ['Communication', 'Customer Service', 'Data Analysis']);
-  eq(info[0].links.length, 2); eq(info[1].links.length, 1);
-  for (const l of info.flatMap(x => x.links)) { ok(l.href.startsWith('https://'), l.href); eq(l.target, '_blank'); ok(l.rel.includes('noopener')); }
-  ok(info[1].links[0].href === 'https://alison.com/course/customer-service-skills', info[1].links[0].href);
-  eq(info[2].links.length, 0); ok(info[2].text.includes('Data Analysis with Python'), 'old suggestion kept');
-  ok(info[0].text.includes('Free'), 'price shown');
-  await p.click('button[aria-label="Language"]');
-  ok((await p.textContent('.top-card .course')).includes('دورات مقترحة'), 'AR heading');
-  ok((await p.textContent('.top-card .course')).includes('مجاني'), 'AR price');
-});
-test('Omanisation: seed', 'no seed listing carries the Omanisation badge; filter shows empty state', async p => {
-  eq(await p.locator('.badge-oman').count(), 0);
-  await p.check('#f-oman');
-  eq((await titles(p)).length, 0);
-  ok((await p.textContent('main')).includes('No listings match your filters.'));
-  eq((await summary(p)).trim(), '0 listings - 0 at 70% or more');
-  await p.click('button:has-text("Clear")'); eq(await p.locator('#f-oman').isChecked(), false); eq((await titles(p)).length, 7);
-});
-async function addOmanListing(p, title, tag, lang) {
-  await tab(p, 'employer');
-  const L = lang === 'ar' ? { t: 'المسمى', add: 'إضافة الفرصة' } : { t: 'Title', add: 'Add listing' };
-  await p.locator(`.card label:has-text("${L.t}") input`).fill(title);
-  await p.locator('.card input[list="dl-sectors"]').fill('Retail'); await p.locator('.card input[list="dl-locations"]').fill('Muscat');
-  await p.locator('.card select').first().selectOption('Job');
-  await p.locator('.skill-form-row input').nth(0).fill('Excel');
-  if (tag) await p.check('#emp-oman');
-  await p.click(`button:has-text("${L.add}")`);
-}
-test('Omanisation: employer, badge, filter, persistence (EN)', 'checkbox sets the tag; badge with tooltip; filter; survives reload; export has the field', async p => {
-  await addOmanListing(p, 'Tagged Role', true, 'en');
-  await addOmanListing(p, 'Plain Role', false, 'en');
-  eq(await p.locator('.badge-oman').count(), 1);
-  const badge = p.locator('.job:has-text("Tagged Role") .badge-oman');
-  ok((await badge.getAttribute('title')).includes('never changes the match score'), 'tooltip');
-  eq(await p.locator('.job:has-text("Plain Role") .badge-oman').count(), 0);
-  await p.check('#f-oman'); eq(await titles(p), ['Tagged Role']);
-  await p.selectOption('select[aria-label="Type"]', 'Internship'); eq((await titles(p)).length, 0);
-  await p.click('button:has-text("Clear")');
-  await reload(p);
-  eq((await store(p)).listings.filter(l => l.omanisation).map(l => l.title), ['Tagged Role']);
-  eq(await p.locator('.badge-oman').count(), 1);
-  await p.click('button:has-text("Data")');
-  const [dl] = await Promise.all([p.waitForEvent('download'), p.click('button:has-text("Export JSON")')]);
-  const j = JSON.parse(fs.readFileSync(await dl.path(), 'utf8'));
-  eq(j.listings.map(l => l.omanisation), [false, false, false, false, false, false, false, true, false]);
-});
-test('Omanisation: tag never changes % or order', 'identical listings with and without the tag score the same and sort only by the normal rule', async p => {
-  const data = { students: [{ name: 'Same', major: 'X', skills: [{ name: 'Excel', level: 'Beginner' }] }], listings: [
-    { title: 'B Role', sector: 'Retail', location: 'Muscat', type: 'Job', omanisation: true, skills: [{ name: 'Excel', need: 'Essential', minLevel: 'Intermediate' }, { name: 'SQL', need: 'Desirable', minLevel: 'Beginner' }] },
-    { title: 'A Role', sector: 'Retail', location: 'Muscat', type: 'Job', skills: [{ name: 'Excel', need: 'Essential', minLevel: 'Intermediate' }, { name: 'SQL', need: 'Desirable', minLevel: 'Beginner' }] },
-    { title: 'C Role', sector: 'Retail', location: 'Muscat', type: 'Job', omanisation: true, skills: [{ name: 'Excel', need: 'Essential', minLevel: 'Beginner' }] }] };
-  await p.click('button:has-text("Data")'); await p.fill('#import-text', JSON.stringify(data));
-  await p.locator('.dialog >> button', { hasText: /^Import$/ }).click(); await p.click('button:has-text("Yes, import")');
-  eq((await cards(p)).map(x => [x.title, x.pct]), [['C Role', '100%'], ['A Role', '33%'], ['B Role', '33%']]);
-  eq(await p.locator('.badge-oman').count(), 2);
-  eq((await store(p)).listings.map(l => l.omanisation), [true, false, true], 'missing value must become false');
-  await tab(p, 'top3'); const t1 = await topCards(p);
-  await tab(p, 'matches'); await p.check('#f-oman');
-  await tab(p, 'top3'); eq(await topCards(p), t1, 'Top 3 changed by filter');
-});
-test('Omanisation: AR', 'AR labels: checkbox, badge, tooltip, filter, toast; layout fits at 390px', async p => {
-  await p.click('button[aria-label="Language"]');
-  await addOmanListing(p, 'دور تعمين', true, 'ar');
-  const badge = p.locator('.job:has-text("دور تعمين") .badge-oman');
-  eq((await badge.textContent()).trim(), 'التعمين');
-  ok((await badge.getAttribute('title')).includes('لا تغيّر نسبة المطابقة'), 'AR tooltip');
-  ok((await p.textContent('.filters')).includes('وظائف التعمين فقط'));
-  await p.check('#f-oman'); eq(await titles(p), ['دور تعمين']);
-  await tab(p, 'employer'); ok((await p.textContent('main')).includes('وظيفة ذات أولوية للتعمين'));
-  await p.setViewportSize({ width: 390, height: 800 });
-  for (const k of ['matches', 'employer', 'top3']) { await tab(p, k); eq(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, k + ' overflow'); }
-});
-
-// ---------- Phase 8 ----------
-// Independent reference used by the judge simulation (integer remainder rounding, separate from the app)
-function refPct(listing, student) {
-  const lv = { Beginner: 1, Intermediate: 2, Advanced: 3 }, key = n => n.trim().split(/\s+/).join(' ').toLowerCase();
-  const have = {}; student.skills.forEach(s => { have[key(s.name)] = Math.max(have[key(s.name)] || 0, lv[s.level]); });
-  let e = 0, t = 0;
-  listing.skills.forEach(r => { const w = r.need === 'Essential' ? 2 : 1, h = have[key(r.name)] || 0; t += 2 * w; e += h === 0 ? 0 : h >= lv[r.minLevel] ? 2 * w : w; });
-  if (!t) return 0;
-  const q = Math.floor(100 * e / t), rem = 100 * e - q * t; return 2 * rem >= t ? q + 1 : q;
-}
-function refTop(listings, student) {
-  const lv = { Beginner: 1, Intermediate: 2, Advanced: 3 }, key = n => n.trim().split(/\s+/).join(' ').toLowerCase();
-  const have = {}; student.skills.forEach(s => { have[key(s.name)] = Math.max(have[key(s.name)] || 0, lv[s.level]); });
-  const g = {};
-  listings.forEach(l => l.skills.forEach(r => { const k = key(r.name), w = r.need === 'Essential' ? 2 : 1, h = have[k] || 0, x = h >= lv[r.minLevel] ? 0 : h === 0 ? w : w / 2; g[k] = g[k] || { g: 0, n: 0 }; if (x > 0) { g[k].g += x; g[k].n++; } }));
-  return Object.keys(g).filter(k => g[k].g > 0).sort((a, b) => g[b].g - g[a].g || g[b].n - g[a].n || (a < b ? -1 : 1)).slice(0, 3);
-}
-test('Judge simulation', 'new student with 3 custom skills + new listing with messy custom skills: UI % and Top 3 match the reference', async p => {
-  await tab(p, 'profile');
-  await p.fill('#ns-name', 'Judge Jane'); await p.fill('#ns-major', 'Marine Biology'); await p.click('button:has-text("Add student")');
-  for (const [n, l] of [['  Marine   Surveying ', 'Advanced'], ['pYtHoN', 'Beginner'], ['Drone Piloting', 'Intermediate']]) {
-    await p.fill('#pf-skill', n); await p.selectOption('.card:has(#pf-skill) .row select', l); await p.click('button:has-text("Add skill")');
-  }
-  await tab(p, 'employer');
-  await p.locator('.card label:has-text("Title") input').fill('Reef Surveyor');
-  await p.locator('.card input[list="dl-sectors"]').fill('Tourism'); await p.locator('.card input[list="dl-locations"]').fill('Salalah');
-  await p.locator('.card select').first().selectOption('Internship');
-  const rows = [[' marine surveying', 'Essential', 'Intermediate'], ['PYTHON  ', 'Essential', 'Intermediate'], ['drone   piloting', 'Desirable', 'Advanced'], ['Boat Licence', 'Desirable', 'Beginner']];
-  await p.locator('.skill-form-row input').nth(0).fill(rows[0][0]); await p.locator('.skill-form-row select').nth(0).selectOption(rows[0][1]); await p.locator('.skill-form-row select').nth(1).selectOption(rows[0][2]);
-  for (let i = 1; i < rows.length; i++) {
-    await p.click('button:has-text("Add skill") >> nth=-1');
-    await p.locator('.skill-form-row input').nth(i).fill(rows[i][0]);
-    await p.locator('.skill-form-row').nth(i).locator('select').nth(0).selectOption(rows[i][1]);
-    await p.locator('.skill-form-row').nth(i).locator('select').nth(1).selectOption(rows[i][2]);
-  }
+// ---------- employer ----------
+test('M6: employer validation', 'empty form, no Essential, duplicate skill, blank row each show an error and save nothing', async p => {
+  await demoEmployer(p);
+  const count = async () => (await api(p, '/api/listings')).listings.length;
   await p.click('button:has-text("Add listing")');
-  const st = await store(p), me = st.students.find(s => s.name === 'Judge Jane');
-  const shown = await cards(p);
-  eq(shown.length, 8);
-  for (const l of st.listings) eq(shown.find(x => x.id === l.id).pct, refPct(l, me) + '%', 'pct for ' + l.title);
-  const pcts = shown.map(x => parseInt(x.pct)); eq(pcts, pcts.slice().sort((a, b) => b - a), 'not sorted');
-  await tab(p, 'top3');
-  const keys = (await topCards(p)).map(x => x.skill.trim().split(/\s+/).join(' ').toLowerCase());
-  eq(keys, refTop(st.listings, me).map(k => k), 'Top 3 differs');
-  await reload(p); eq((await store(p)).students.length, 4);
+  let e = await p.$$eval('.errors li', l => l.map(x => x.textContent)); ok(e.length >= 5, 'empty: ' + e); eq(await count(), 7);
+  await p.locator('.card label:has-text("Title") input').fill('Test Job'); await p.locator('.card input[list="dl-sectors"]').fill('Retail'); await p.locator('.card input[list="dl-locations"]').fill('Muscat');
+  await p.locator('.card select').first().selectOption('Job');
+  await p.locator('.skill-form-row input').nth(0).fill('Python'); await p.locator('.skill-form-row select').nth(0).selectOption('Desirable');
+  await p.click('button:has-text("Add listing")'); e = await p.$$eval('.errors li', l => l.map(x => x.textContent)); ok(e.some(x => x.includes('Essential')), e.join('|'));
+  await p.click('button:has-text("Add skill") >> nth=-1'); await p.locator('.skill-form-row input').nth(1).fill(' PYTHON ');
+  await p.click('button:has-text("Add listing")'); e = await p.$$eval('.errors li', l => l.map(x => x.textContent)); ok(e.some(x => x.includes('already')), e.join('|'));
+  await p.locator('.skill-form-row input').nth(1).fill(''); await p.click('button:has-text("Add listing")'); e = await p.$$eval('.errors li', l => l.map(x => x.textContent)); ok(e.some(x => x.includes('Row 2')), e.join('|'));
+  ok(await p.locator('.invalid').count() > 0); eq(await count(), 7, 'saved despite errors'); eq(await p.locator('.card label:has-text("Title") input').first().inputValue(), 'Test Job', 'draft lost');
+  await p.fill('.card label:has-text("Title") input', 'x'.repeat(61)); await p.locator('.skill-form-row input').nth(1).fill('SQL');
+  await p.locator('.skill-form-row select').nth(0).selectOption('Essential'); await p.click('button:has-text("Add listing")'); ok((await p.textContent('.errors')).includes('too long')); eq(await count(), 7);
 });
-test('Reference via UI', 'all 3 seed students: every displayed % equals the independent reference', async p => {
-  const st = await store(p);
-  for (const s of st.students) {
-    await selectStudent(p, s.id);
-    const shown = await cards(p);
-    for (const l of st.listings) eq(shown.find(x => x.id === l.id).pct, refPct(l, s) + '%', s.name + ' ' + l.title);
-    await tab(p, 'top3'); await tab(p, 'matches');
+test('M6: employer success + scored panel', 'new listing: toast, "Scored for 3 students" with each % equal to the reference, My listings, visible to every student at once, survives reload', async p => {
+  await demoEmployer(p);
+  const skills = [[' python ', 'Essential', 'Beginner'], ['Problem   Solving', 'Essential', 'Intermediate'], ['Welding', 'Desirable', 'Beginner']];
+  await addListing(p, { title: '  Data   Clerk ', sector: 'Tourism', location: 'Nizwa', type: 'Internship', oman: true, skills });
+  await p.waitForSelector('.scored'); ok((await toasts(p)).some(t => t.includes('Listing added and scored for 3 students')), String(await toasts(p)));
+  ok((await p.textContent('.scored h2')).includes('Scored for 3 students'));
+  const st = (await api(p, '/api/students')).students, l = (await api(p, '/api/listings')).listings.find(x => x.title === 'Data Clerk'); ok(l, 'saved in DB'); eq(l.omanisation, true); eq(l.skills[0].name, 'python');
+  const rows = await p.$$eval('.scored-row', r => r.map(x => [x.querySelector('.scored-name').textContent, x.querySelector('.scored-pct').textContent]));
+  eq(rows, st.map(s => [s.name, refPct(l, s) + '%']));
+  ok(await p.isVisible('.my-listing:has-text("Data Clerk") .badge-oman')); ok(await p.locator('.highlight').count() === 1, 'highlight');
+  eq(await p.locator('.card input[list="dl-sectors"]').inputValue(), '', 'form cleared');
+  await p.reload(); await p.waitForSelector('.my-listing'); eq(await p.locator('.my-listing').count(), 8);
+  await logout(p); await demoStudent(p); const mine = (await cards(p)).find(x => x.title === 'Data Clerk'); ok(mine, 'new listing visible in Matches immediately');
+  eq(mine.pct, refPct(l, st[0]) + '%');
+  await switchTo(p, 'Khalid Al Harthi'); eq((await cards(p)).find(x => x.title === 'Data Clerk').pct, refPct(l, st[1]) + '%');
+  await switchTo(p, 'Maryam Al Hinai'); eq((await cards(p)).find(x => x.title === 'Data Clerk').pct, refPct(l, st[2]) + '%');
+  eq((await summary(p)).trim().startsWith('8 listings'), true);
+});
+test('Persistence: server restart', 'accounts, profile, listings and sessions survive stopping and restarting the server', async (p, env) => {
+  await register(p, 'student', { name: 'Restart Rita', major: 'Art', email: 'rita@test.om' }); await p.waitForSelector('.job');
+  await goTab(p, 'profile', '#pf-skill'); await p.fill('#pf-skill', 'Welding'); await p.click('button:has-text("Add skill")'); await p.waitForSelector('button[aria-label="Remove Welding"]');
+  await logout(p); await demoEmployer(p); await addListing(p, { title: 'Survivor Job', skills: [['Welding', 'Essential', 'Beginner']] }); await p.waitForSelector('.scored');
+  await env.srv.stop();
+  const s2 = await startServer(env.srv.file);
+  try {
+    await p.goto(s2.base + '/#/employer'); await p.waitForSelector('.my-listing'); ok((await p.textContent('main')).includes('Survivor Job'), 'listing lost; session should also survive');
+    await logout(p); await p.goto(s2.base + '/#/login'); await p.fill('#au-email', 'rita@test.om'); await p.fill('#au-password', 'longenough1'); await p.click('#login-submit'); await p.waitForSelector('.job');
+    const c = await p.$$eval('.job', e => e.map(x => [x.querySelector('.job-title').textContent, x.querySelector('.pct').textContent])); eq(c[0], ['Survivor Job', '100%']); eq(c.length, 8);
+    await goTab(p, 'profile', '#pf-skill'); ok(await p.isVisible('button[aria-label="Remove Welding"]'));
+    eq((await p.evaluate(() => fetch('/api/listings').then(r => r.json()))).listings.length, 8, 'seed applied twice');
+  } finally { await s2.stop(); }
+});
+
+// ---------- security and edge cases ----------
+test('Security: XSS strings', 'script/HTML strings in names, company, titles and skills are shown as text and never run', async p => {
+  await p.ctx.addInitScript(() => { window.__x = 0; });
+  const bad = '<img src=x onerror="window.__x=1">';
+  await register(p, 'student', { name: bad, major: '"><svg onload="window.__x=3">', email: 'xss@test.om' }); await p.waitForSelector('.job');
+  await goTab(p, 'profile', '#pf-skill'); await p.fill('#pf-skill', '<b>skill</b><i onmouseover=x>'); await p.click('button:has-text("Add skill")'); await p.waitForSelector('.skill-row:has-text("<b>skill</b>")');
+  ok((await p.textContent('.skill-row:has-text("<b>skill</b>")')).includes('<b>skill</b>'));
+  await logout(p);
+  await register(p, 'employer', { name: '<u>Evil</u> Corp', email: 'evil@test.om' }); await p.waitForSelector('.card input[list="dl-sectors"]');
+  await addListing(p, { title: '<b>bold</b> <img src=x onerror="window.__x=5">', sector: '<script>window.__x=6</script>', location: '<i>x</i>', skills: [['<u>skill</u>', 'Essential', 'Beginner']] }); await p.waitForSelector('.scored');
+  ok((await p.textContent('.scored')).includes('<img src=x')); ok((await p.textContent('.my-listing')).includes('<b>bold</b>'));
+  eq(await p.locator('main b, main i, main u, main img, main svg[onload], main script').count(), 0, 'html injected in employer area');
+  await logout(p); await loginAs(p, 'xss@test.om', 'longenough1'); await p.waitForSelector('.job');
+  eq(await p.locator('main b, main i, main u, main img').count(), 0, 'html injected in student area');
+  ok((await p.$$eval('.job .job-title', t => t.map(x => x.textContent))).some(x => x.includes('<b>bold</b>')), 'literal title in Matches');
+  eq(await p.evaluate(() => window.__x), 0, 'script executed');
+  eq(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, 'layout broke');
+});
+test('Security: SQL strings', 'SQL injection strings in login, register and listing fields are plain data; tables stay intact', async p => {
+  await p.goto(p.base + '/#/login'); await p.fill('#au-email', "' OR 1=1 --"); await p.fill('#au-password', "' OR '1'='1"); await p.click('#login-submit'); await p.waitForSelector('.errors');
+  ok((await p.textContent('.errors')).includes('Wrong email or password')); eq((await api(p, '/api/me')).user, null);
+  await register(p, 'employer', { name: "Robert'); DROP TABLE users;--", email: 'bobby@test.om' }); await p.waitForSelector('.card input[list="dl-sectors"]');
+  await addListing(p, { title: "'; DELETE FROM listings; --", sector: "x' OR '1'='1", skills: [["a'); DROP TABLE listing_skills;--", 'Essential', 'Beginner']] }); await p.waitForSelector('.scored');
+  eq((await api(p, '/api/listings')).listings.length, 8); await logout(p); await demoStudent(p); eq((await cards(p)).length, 8);
+  ok((await titles(p)).includes("'; DELETE FROM listings; --"));
+});
+test('Keyboard', 'Esc closes dialogs (nested too), Tab/Shift+Tab stay inside, focus returns; tabs work with the keyboard', async p => {
+  await demoStudent(p);
+  await p.click('header button:has-text("Data")'); const inside = () => p.evaluate(() => !!document.activeElement.closest('.dialog'));
+  for (let i = 0; i < 12; i++) { await p.keyboard.press('Tab'); ok(await inside(), 'escaped on tab ' + i); }
+  for (let i = 0; i < 5; i++) { await p.keyboard.press('Shift+Tab'); ok(await inside(), 'escaped on shift-tab'); }
+  await p.keyboard.press('Escape'); eq(await p.locator('.dialog').count(), 0); eq(await p.evaluate(() => document.activeElement.textContent.trim()), 'Data');
+  await p.click('header button:has-text("Data")'); await p.click('button:has-text("Reset to seed")'); eq(await p.locator('.dialog').count(), 2);
+  await p.keyboard.press('Escape'); eq(await p.locator('.dialog').count(), 1); await p.keyboard.press('Escape'); eq(await p.locator('.dialog').count(), 0);
+  await p.focus('#tab-profile'); await p.keyboard.press('Enter'); await p.waitForSelector('#pf-skill'); eq(new URL(p.url()).hash, '#/student/profile');
+  await p.focus('#tab-top3'); await p.keyboard.press('Enter'); await p.waitForSelector('.top-card');
+  await p.keyboard.press('Tab'); ok(await p.evaluate(() => document.activeElement !== document.body), 'focus lost');
+});
+test('Reference', 'every % shown for every student and listing (incl. registered users and new listings) equals the independent reference', async p => {
+  await demoEmployer(p); await addListing(p, { title: 'Ref Job', skills: [['Excel', 'Essential', 'Advanced'], ['English', 'Desirable', 'Intermediate'], ['Teamwork', 'Desirable', 'Beginner'], ['Zzz Custom', 'Essential', 'Beginner']] }); await p.waitForSelector('.scored');
+  await logout(p); await demoStudent(p);
+  const st = (await api(p, '/api/students')).students, ls = (await api(p, '/api/listings')).listings;
+  for (const s of st) { await switchTo(p, s.name); const shown = await cards(p); for (const l of ls) eq(shown.find(x => x.id === l.id).pct, refPct(l, s) + '%', s.name + ' / ' + l.title);
+    const pcts = shown.map(x => parseInt(x.pct)); eq(pcts, pcts.slice().sort((a, b) => b - a), 'not sorted'); }
+  await goTab(p, 'top3', '.top-card'); for (const s of st) { await switchTo(p, s.name); eq((await topCards(p)).map(x => key(x.skill)), refTop(ls, s)); }
+});
+test('Judge simulation', 'new student with 3 custom skills + new listing with messy custom skills: every % and Top 3 equals the reference', async (p, env) => {
+  await register(p, 'student', { name: 'Judge Jane', major: 'Marine Biology', email: 'jane@test.om' }); await p.waitForSelector('.job'); await goTab(p, 'profile', '#pf-skill');
+  for (const [n, l] of [['  Marine   Surveying ', 'Advanced'], ['pYtHoN', 'Beginner'], ['Drone Piloting', 'Intermediate']]) { await p.fill('#pf-skill', n); await p.selectOption('.card:has(#pf-skill) .row select', l); await p.click('button:has-text("Add skill")'); await p.waitForTimeout(250); }
+  await logout(p); await demoEmployer(p);
+  await addListing(p, { title: 'Reef Surveyor', sector: 'Tourism', location: 'Salalah', type: 'Internship', skills: [[' marine surveying', 'Essential', 'Intermediate'], ['PYTHON  ', 'Essential', 'Intermediate'], ['drone   piloting', 'Desirable', 'Advanced'], ['Boat Licence', 'Desirable', 'Beginner']] });
+  await p.waitForSelector('.scored'); await logout(p); await loginAs(p, 'jane@test.om', 'longenough1'); await p.waitForSelector('.job');
+  const st = (await api(p, '/api/students')).students, ls = (await api(p, '/api/listings')).listings, me = st.find(s => s.name === 'Judge Jane'); eq(me.skills.length, 3);
+  const shown = await cards(p); eq(shown.length, 8); for (const l of ls) eq(shown.find(x => x.id === l.id).pct, refPct(l, me) + '%', l.title);
+  await goTab(p, 'top3', '.top-card'); eq((await topCards(p)).map(x => key(x.skill)), refTop(ls, me));
+});
+test('N2: export/import', 'export downloads JSON; bad JSON/shape/enum show errors and change nothing; valid import adds a student and a listing; Reset restores the seed', async p => {
+  await demoStudent(p); await p.click('header button:has-text("Data")');
+  const [dl] = await Promise.all([p.waitForEvent('download'), p.click('button:has-text("Export JSON")')]); eq(dl.suggestedFilename(), 'skillbridge-data.json');
+  const j = JSON.parse(fs.readFileSync(await dl.path(), 'utf8')); eq([j.students.length, j.listings.length], [3, 7]); eq(j.listings.filter(l => l.omanisation).length, 3);
+  const before = JSON.stringify([await api(p, '/api/students'), await api(p, '/api/listings')]);
+  for (const bad of ['{oops', '{"students":[]}', JSON.stringify({ students: [{ name: 'A', major: 'B', skills: [{ name: 'x', level: 'Expert' }] }], listings: [{ title: '' }] }), JSON.stringify({ students: j.students, listings: [Object.assign({}, j.listings[0], { omanisation: 'yes' })] })]) {
+    await p.fill('#import-text', bad); await p.locator('.dialog >> button', { hasText: /^Import$/ }).click(); ok(await p.locator('.dialog .errors li').count() > 0, 'no errors for ' + bad); eq(await p.locator('.dialog').count(), 1);
   }
+  eq(JSON.stringify([await api(p, '/api/students'), await api(p, '/api/listings')]), before, 'data changed by bad import');
+  const data = { students: [{ name: 'Judge Student', major: 'Math', skills: [{ name: ' python ', level: 'Intermediate' }, { name: 'SQL', level: 'Beginner' }] }],
+    listings: [{ title: 'Judge Job', sector: 'Energy', location: 'Muscat', type: 'Job', omanisation: true, skills: [{ name: 'Python', need: 'Essential', minLevel: 'Advanced' }, { name: 'SQL', need: 'Essential', minLevel: 'Intermediate' }, { name: 'Excel', need: 'Desirable', minLevel: 'Beginner' }] }] };
+  await p.fill('#import-text', JSON.stringify(data)); await p.locator('.dialog >> button', { hasText: /^Import$/ }).click(); await p.click('button:has-text("Yes, import")');
+  await p.waitForFunction(() => document.querySelectorAll('.job').length === 8);
+  await switchTo(p, 'Judge Student'); eq((await cards(p)).find(x => x.title === 'Judge Job').pct, '40%', 'PRD example A via import');
+  await p.click('header button:has-text("Data")'); await p.click('button:has-text("Reset to seed")'); await p.click('button:has-text("Yes, reset")'); await p.waitForSelector('.hero');
+  await demoStudent(p); eq((await cards(p)).length, 7); eq((await api(p, '/api/students')).students.length, 3);
 });
-test('Challenge: scoring rules', 'Essential=2, Desirable=1; full/half/zero through the UI (PRD example A, B-like, C)', async p => {
-  // import a precise scenario: Python=Int, SQL=Beg vs job from PRD A => 40%; and 3/8 => 38%
-  const data = { students: [{ name: 'Rule Check', major: 'X', skills: [{ name: 'Python', level: 'Intermediate' }, { name: 'SQL', level: 'Beginner' }] }],
-    listings: [
-      { id: 'a', title: 'A Example', sector: 'Energy', location: 'Muscat', type: 'Job', skills: [{ name: 'Python', need: 'Essential', minLevel: 'Advanced' }, { name: 'SQL', need: 'Essential', minLevel: 'Intermediate' }, { name: 'Excel', need: 'Desirable', minLevel: 'Beginner' }] },
-      { id: 'c', title: 'C Example', sector: 'Retail', location: 'Sohar', type: 'Job', skills: [{ name: 'Python', need: 'Essential', minLevel: 'Advanced' }, { name: 'SQL', need: 'Essential', minLevel: 'Beginner' }, { name: 'Excel', need: 'Essential', minLevel: 'Beginner' }, { name: 'Power BI', need: 'Desirable', minLevel: 'Beginner' }, { name: 'Teamwork', need: 'Desirable', minLevel: 'Beginner' }] }
-    ] };
-  await p.click('button:has-text("Data")'); await p.fill('#import-text', JSON.stringify(data));
-  await p.locator('.dialog >> button', { hasText: /^Import$/ }).click(); await p.click('button:has-text("Yes, import")');
-  const c = await cards(p);
-  // A: Python below(1)+SQL below(1)+Excel missing(0) = 2/5 = 40%.  C: Python below 1 + SQL full 2 + Excel 0 + 0 + 0 = 3/8 = 37.5 -> 38
-  eq(c.map(x => [x.title, x.pct, x.pts]), [['A Example', '40%', '2 / 5 pts'], ['C Example', '38%', '3 / 8 pts']]);
-  await p.locator('.job', { hasText: 'A Example' }).locator('button:has-text("Show math")').click();
-  const txt = await p.textContent('.job:has-text("A Example") .drawer');
-  ok(txt.includes('1 / 2') && txt.includes('0 / 1'), 'half / zero points visible: ' + txt);
+
+// ---------- Arabic / English ----------
+test('M9: AR/EN + RTL', 'toggle flips dir/lang and labels on landing, login, register, every student tab and the employer area; choice survives reload and logout/login', async p => {
+  await p.goto(p.base + '/'); await p.waitForSelector('.hero'); await toggleLang(p);
+  eq(await p.evaluate(() => [document.documentElement.lang, document.documentElement.dir]), ['ar', 'rtl']);
+  ok((await p.textContent('.hero h1')).includes('اعرف بالضبط')); ok((await p.textContent('.band-oman')).includes('للتعمين')); ok((await p.textContent('.footer')).includes('جسر المهارات'));
+  await p.click('#nav-login'); await p.waitForSelector('#login-submit'); ok((await p.textContent('#demo-student')).includes('طالب تجريبي'));
+  await p.click('a:has-text("إنشاء حساب")'); await p.waitForSelector('#register-submit'); ok((await p.textContent('main')).includes('أنشئ حسابك')); await p.click('#register-submit'); ok((await p.textContent('.errors')).includes('أدخل'));
+  await p.goto(p.base + '/#/login'); await p.click('#demo-student'); await p.waitForSelector('.job');
+  eq((await titles(p))[0], 'متدرب مطور برمجيات'); ok((await p.textContent('.job')).includes('التقنية - مسقط')); ok(/^[0-9]+%$/.test((await p.textContent('.pct')).trim()), 'Latin digits');
+  eq((await p.textContent('#tab-matches')).trim(), 'المطابقات');
+  for (const [k, sel, txt] of [['profile', '#pf-skill', 'اسم المهارة'], ['whatif', '#wi-skill', 'معاينة فقط'], ['top3', '.top-card', 'تعلّم حتى']]) { await goTab(p, k, sel); ok((await p.textContent('main')).includes(txt), k); }
+  await p.reload(); await p.waitForSelector('.top-card'); eq(await p.evaluate(() => document.documentElement.dir), 'rtl', 'dir after reload');
+  await logout(p); eq(await p.evaluate(() => document.documentElement.dir), 'rtl'); await demoEmployer(p); ok((await p.textContent('main')).includes('منطقة صاحب العمل'));
+  await p.click('button:has-text("إضافة الفرصة")'); ok((await p.textContent('.errors')).includes('أدخل المسمى'));
+  await toggleLang(p); eq(await p.evaluate(() => document.documentElement.dir), 'ltr'); ok((await p.textContent('main')).includes('Employer area'));
 });
-test('Edge: duplicate skills case', 'same skill in different case/spaces never creates a duplicate row', async p => {
-  await tab(p, 'profile');
-  const n0 = await p.locator('.skill-row').count();
-  for (const v of ['PYTHON', ' python', 'Python  ']) { await p.fill('#pf-skill', v); await p.click('button:has-text("Add skill")'); }
-  eq(await p.locator('.skill-row').count(), n0);
+test('M9: Arabic search + toast + input', 'Arabic keywords find listings; Arabic names/titles work; Arabic toast with exact wording', async p => {
+  await demoStudent(p); await toggleLang(p);
+  await p.fill('input[type=search]', 'إكسل'); eq((await titles(p)).length, 3); await p.fill('input[type=search]', 'الطاقة'); eq((await titles(p)).length, 1);
+  await p.fill('input[type=search]', 'مسقط'); eq((await titles(p)).length, 4); await p.fill('input[type=search]', 'محاسب'); eq((await titles(p)).length, 1);
+  await p.fill('input[type=search]', 'excel'); eq((await titles(p)).length, 3, 'English still works in AR');
+  await logout(p); await register(p, 'employer', { name: 'شركة النخيل', email: 'nakheel@test.om' }); await p.waitForSelector('.card input[list="dl-sectors"]');
+  await addListing(p, { ar: true, title: 'مهندس شبكات', sector: 'Telecom', location: 'نزوى', skills: [['برمجة', 'Essential', 'Beginner']] }); await p.waitForSelector('.scored');
+  ok((await toasts(p)).some(t => t.includes('أُضيفت الفرصة وتم تقييمها لـ 3 طلاب')), String(await toasts(p))); ok((await p.textContent('.my-listing')).includes('مهندس شبكات'));
+  ok((await p.textContent('main')).includes('شركة النخيل'));
 });
-test('Persistence: every change kind', 'profile edit, new student, new listing, language, what-if Save all survive reload; Reset restores seed', async p => {
-  await tab(p, 'profile'); await p.fill('#pf-skill', 'Welding'); await p.click('button:has-text("Add skill")');
-  await p.fill('#ns-name', 'Pers Test'); await p.fill('#ns-major', 'M'); await p.click('button:has-text("Add student")');
-  await tab(p, 'whatif'); await wiApply(p, 'Welding', 'Beginner'); await p.click('button:has-text("Save to profile")');
-  await p.click('button[aria-label="Language"]');
-  await reload(p);
-  const s = await store(p);
-  eq([s.students.length, s.lang, s.students[3].skills.length, s.students[0].skills.some(k => k.name === 'Welding')], [4, 'ar', 1, true]);
-  await p.click('button:has-text("البيانات")'); await p.click('button:has-text("إعادة إلى")'); await p.click('button:has-text("نعم، أعد")');
-  const r = await store(p); eq([r.students.length, r.students[0].skills.length, r.lang], [3, 7, 'ar']);
-});
-test('Edge: storage blocked', 'app still works and shows the banner when localStorage throws', async p => {
-  const ctx = await p.ctx.browser().newContext();
-  const q = await ctx.newPage(); q.errs = [];
-  q.on('pageerror', e => q.errs.push(e.message));
-  await q.addInitScript(() => { Object.defineProperty(window, 'localStorage', { get() { throw new Error('blocked'); } }); });
-  await q.goto(URL);
-  eq((await cards(q)).length, 7);
-  ok(await q.isVisible('.banner'), 'banner'); eq(q.errs, []);
-  await ctx.close();
-});
-test('Crawler EN+AR', 'click every button and tab in EN and AR, no errors and no dead ends', async p => {
+
+// ---------- crawl, layout, motion, screenshots ----------
+test('Crawler EN+AR', 'click every button and tab on every screen in EN and AR: no errors, no dead ends', async p => {
   for (const lang of ['en', 'ar']) {
-    if (lang === 'ar') await p.click('button[aria-label="Language"]');
-    for (const k of ['matches', 'profile', 'whatif', 'top3', 'employer']) {
-      await tab(p, k);
-      const n = await p.locator('main button').count();
-      for (let i = 0; i < n; i++) {
-        const b = p.locator('main button').nth(i);
-        if (await b.isVisible() && await b.isEnabled()) await b.click();
-        while (await p.locator('.dialog').count()) await p.keyboard.press('Escape');
-        await tab(p, k); // re-render may have reset the view; make sure tab still responds
-        if ((await p.locator('main button').count()) < n && k !== 'profile' && k !== 'whatif' && k !== 'employer') break;
-      }
+    if (lang === 'ar') await toggleLang(p);
+    await demoStudent(p);
+    for (const k of ['matches', 'profile', 'whatif', 'top3']) {
+      await goTab(p, k, 'main h2'); const n = await p.locator('main button').count();
+      for (let i = 0; i < n; i++) { const b = p.locator('main button').nth(i); if ((await b.count()) && await b.isVisible() && await b.isEnabled()) await b.click(); while (await p.locator('.dialog').count()) await p.keyboard.press('Escape'); }
       ok(await p.locator('main').isVisible());
     }
-    // header buttons
-    await p.click('header button:has-text("' + (lang === 'en' ? 'Data' : 'البيانات') + '")');
-    const nb = await p.locator('.dialog button').count();
-    for (let i = 0; i < nb; i++) { await p.locator('.dialog button').nth(i).click().catch(() => {}); while (await p.locator('.dialog').count() > 1) await p.keyboard.press('Escape'); if (!(await p.locator('.dialog').count())) { await p.click('header button:has-text("' + (lang === 'en' ? 'Data' : 'البيانات') + '")'); } }
+    await p.click('header button:has(svg) >> nth=-2'); const nb = await p.locator('.dialog button').count();
+    for (let i = 0; i < nb - 1; i++) { const b = p.locator('.dialog button').nth(i); const t = (await b.textContent()).trim(); if (/Reset|إعادة|Yes|نعم/.test(t)) continue; await b.click().catch(() => {}); while (await p.locator('.dialog').count() > 1) await p.keyboard.press('Escape'); if (!(await p.locator('.dialog').count())) await p.click('header button:has(svg) >> nth=-2'); }
     while (await p.locator('.dialog').count()) await p.keyboard.press('Escape');
-    for (const o of await p.$$eval('header select option', e => e.map(x => x.value))) await selectStudent(p, o);
+    for (const o of await p.$$eval('#student-switch option', e => e.map(x => x.value))) await p.selectOption('#student-switch', o);
+    await logout(p); await demoEmployer(p);
+    const n2 = await p.locator('main button').count(); for (let i = 0; i < n2; i++) { const b = p.locator('main button').nth(i); if ((await b.count()) && await b.isVisible() && await b.isEnabled()) await b.click(); }
+    await logout(p);
   }
 });
-test('Layout', 'no horizontal overflow on any tab at 390px in EN and AR', async p => {
-  await p.setViewportSize({ width: 390, height: 800 });
+test('Layout 390px', 'no horizontal overflow on any page in EN and AR; bottom tab bar fully reachable', async (p, env) => {
+  const q = await env.newPage({ viewport: { width: 390, height: 800 } });
   for (const lang of ['en', 'ar']) {
-    if (lang === 'ar') await p.click('button[aria-label="Language"]');
-    for (const k of ['matches', 'profile', 'whatif', 'top3', 'employer']) {
-      await tab(p, k);
-      eq(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, k + ' ' + lang + ' overflow');
-    }
+    await q.goto(q.base + '/'); await q.waitForSelector('.hero'); if (lang === 'ar') await toggleLang(q);
+    const fits = async (what) => eq(await q.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, what + ' ' + lang + ' overflow');
+    await fits('landing'); await q.goto(q.base + '/#/login'); await q.waitForSelector('#login-submit'); await fits('login');
+    await q.goto(q.base + '/#/register'); await q.waitForSelector('#register-submit'); await fits('register'); await q.click('#role-employer'); await fits('register employer');
+    await q.goto(q.base + '/#/login'); await q.click('#demo-student'); await q.waitForSelector('.job');
+    for (const k of ['matches', 'profile', 'whatif', 'top3']) { await goTab(q, k, 'main h2'); await fits(k);
+      const boxes = await q.$$eval('.tab', t => t.map(x => { const r = x.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.right), Math.round(r.top), Math.round(r.bottom)]; }));
+      ok(boxes.every(b => b[0] >= 0 && b[1] <= 390 && b[3] <= 800 && b[2] > 600), 'tab bar not reachable: ' + JSON.stringify(boxes)); }
+    await goTab(q, 'matches', '.job'); await q.locator('.job').first().locator('button').nth(1).click(); await fits('math'); await q.keyboard.press('Escape');
+    await logout(q); await demoEmployer(q); await fits('employer');
+    await q.click('button:has-text("' + (lang === 'ar' ? 'إضافة الفرصة' : 'Add listing') + '")'); await fits('employer errors'); await logout(q);
+    await q.evaluate(() => { location.hash = '#/nope'; }); await q.waitForSelector('.auth-card'); await fits('404');
   }
 });
-test('Screenshots', 'screenshots of every tab, EN/AR, 1280 and 390 wide', async p => {
-  for (const w of [1280, 390]) {
-    await p.setViewportSize({ width: w, height: 900 });
-    for (const lang of ['en', 'ar']) {
-      await p.evaluate(l => { const s = JSON.parse(localStorage.getItem('skillbridge.v1')); s.lang = l; s.listings.forEach(x => { x.omanisation = x.id === 'l1' || x.id === 'l5'; }); localStorage.setItem('skillbridge.v1', JSON.stringify(s)); }, lang);
-      await p.reload();
-      for (const k of ['matches', 'profile', 'whatif', 'top3', 'employer']) {
-        await tab(p, k);
-        if (k === 'whatif') { await p.fill('#wi-skill', 'Communication'); await p.click('.card:has(#wi-skill) .row button'); }
-        if (k === 'matches') await p.locator('.job').nth(4).locator('button').nth(1).click();
-        await p.screenshot({ path: path.join(SHOTS, `${k}-${lang}-${w}.png`), fullPage: true });
-      }
-      await tab(p, 'matches'); await p.locator('.job').first().locator('button').first().click();
-      await p.screenshot({ path: path.join(SHOTS, `gap-${lang}-${w}.png`) }); await p.keyboard.press('Escape');
-      await p.click('header button >> nth=-1'); await p.screenshot({ path: path.join(SHOTS, `data-${lang}-${w}.png`) }); await p.keyboard.press('Escape');
-    }
+test('Motion', 'with motion on: percent counts up and ends on the exact value, bars fill, dialog opens and closes, toast leaves', async (p, env) => {
+  const q = await env.newPage({ reducedMotion: 'no-preference' });
+  await q.goto(q.base + '/#/login'); await q.click('#demo-student'); await q.waitForSelector('.job');
+  await q.waitForFunction(() => [...document.querySelectorAll('.pct')].map(x => x.textContent).join() === '100%,50%,50%,43%,38%,38%,17%', null, { timeout: 3000 });
+  eq(await q.$$eval('.bar-fill', e => e.map(x => x.style.width)), ['100%', '50%', '50%', '43%', '38%', '38%', '17%']);
+  await q.click('header button:has-text("Data")'); await q.waitForSelector('.dialog'); await q.keyboard.press('Escape'); await q.waitForFunction(() => !document.querySelector('.dialog'), null, { timeout: 2000 });
+  await q.waitForFunction(() => !document.querySelector('.toast'), null, { timeout: 6000 }); eq(q.errs, []);
+});
+test('Screenshots', 'screenshots of every page and key state, EN and AR, 1280 and 390', async (p, env) => {
+  for (const w of [1280, 390]) for (const lang of ['en', 'ar']) {
+    const q = await env.newPage({ viewport: { width: w, height: w === 1280 ? 900 : 800 } });
+    await q.ctx.addInitScript(l => { try { localStorage.setItem('skillbridge.lang', l); } catch (e) { /* ignore */ } }, lang);
+    const shot = (name, full) => q.screenshot({ path: path.join(SHOTS, `${name}-${lang}-${w}.png`), fullPage: !!full });
+    await q.goto(q.base + '/'); await q.waitForSelector('.hero'); await shot('landing', true);
+    await q.goto(q.base + '/#/login'); await q.waitForSelector('#login-submit'); await q.click('#login-submit'); await shot('login-error');
+    await q.goto(q.base + '/#/register'); await q.waitForSelector('#register-submit'); await q.click('#register-submit'); await shot('register-errors', true);
+    await q.goto(q.base + '/#/nope'); await q.waitForSelector('.auth-card'); await shot('404');
+    await q.goto(q.base + '/#/login'); await q.click('#demo-student'); await q.waitForSelector('.job'); await q.waitForTimeout(150);
+    await q.locator('.job').nth(4).locator('button').nth(1).click(); await shot('matches', true); await q.keyboard.press('End');
+    await q.locator('.job').first().locator('button').first().click(); await shot('gap'); await q.keyboard.press('Escape');
+    await goTab(q, 'profile', '#pf-skill'); await shot('profile', true);
+    await goTab(q, 'whatif', '#wi-skill'); await q.fill('#wi-skill', 'Communication'); await q.click('.card:has(#wi-skill) .row button'); await shot('whatif', true);
+    await goTab(q, 'top3', '.top-card'); await shot('top3', true);
+    await q.click('header button:has-text("' + (lang === 'ar' ? 'البيانات' : 'Data') + '")'); await shot('data'); await q.keyboard.press('Escape');
+    await switchTo(q, 'Khalid Al Harthi'); await goTab(q, 'profile', '#pf-skill'); await shot('profile-readonly', true);
+    await logout(q); await q.goto(q.base + '/#/login'); await q.click('#demo-employer'); await q.waitForSelector('.card input[list="dl-sectors"]'); await shot('employer', true);
+    await addListing(q, { ar: lang === 'ar', title: 'Reef Guide', sector: 'Tourism', location: 'Salalah', oman: true, skills: [['English', 'Essential', 'Intermediate'], ['Hospitality', 'Desirable', 'Beginner']] }); await q.waitForSelector('.scored'); await shot('employer-scored', true);
   }
 });
 
-async function main() {
-  const browser = await chromium.launch();
-  let fail = 0;
-  const only = process.argv[2];
-  for (const t of tests) {
-    if (only && !t.name.includes(only) && !t.req.includes(only)) continue;
-    const page = await open(browser);
-    let status = 'PASS', msg = '';
-    try { await t.fn(page); ok(page.errs.length === 0, 'console/page errors: ' + page.errs.join(' | ')); }
-    catch (e) { status = 'FAIL'; msg = e.message.split('\n')[0]; fail++; try { await page.screenshot({ path: path.join(SHOTS, 'fail-' + results.length + '.png') }); } catch (x) {} }
-    results.push({ req: t.req, name: t.name, status, msg });
-    console.log(status + ' [' + t.req + '] ' + t.name + (msg ? '\n     -> ' + msg : ''));
-    await page.ctx.close();
-  }
-  await browser.close();
+run(tests).then(({ results, fail }) => {
   fs.writeFileSync(path.join(__dirname, 'results.json'), JSON.stringify(results, null, 1));
   console.log(fail ? fail + ' FAILED of ' + results.length : 'ALL ' + results.length + ' PASSED');
   process.exit(fail ? 1 : 0);
-}
-if (require.main === module) main();
-module.exports = { test, ok, eq };
+});

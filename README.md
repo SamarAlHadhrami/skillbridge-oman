@@ -1,35 +1,39 @@
 # SkillBridge Oman: What-If Lab
 
-Prompt Spark 2026, Challenge B. Matches students to jobs and internships in Oman with exact weighted scoring, shows skill gaps, suggests the Top 3 skills to learn, and previews "what if I learn X" before saving.
+Prompt Spark 2026, Challenge B. Students and employers sign in; students see exact weighted matches to jobs and internships in Oman, skill gaps, the Top 3 skills to learn (with free courses) and a "what if I learn X" preview. Employers add listings that are scored for every student at once.
 Vision 2040: SkillBridge Oman links education to labour-market needs with transparent scoring, so Omani youth know exactly what to learn for real jobs.
 
-## Run
-Open `skillbridge/index.html` by double-clicking it (works offline, no server, no build, no network calls). Data is saved in the browser (localStorage key `skillbridge.v1`). Use Data -> Reset to return to the starting data.
+## Run (one command)
+Needs Node.js 22.5 or newer (tested on 24). No packages to install.
+```
+cd skillbridge
+node server.js          # then open http://127.0.0.1:3000
+```
+On Windows you can double-click `skillbridge/start.bat`. The database `data/skillbridge.db` is created and filled with demo data on first start. Reset it with `node server.js --reset`. Set `PORT` to use another port.
+
+## Demo logins (password `demo1234` for all)
+| Role | Email |
+|---|---|
+| Student | aisha@demo.om, khalid@demo.om, maryam@demo.om |
+| Employer | employer@demo.om |
+
+The login page also has one-click "Demo student" and "Demo employer" buttons. Signed-in students see a "Switch student" list (labelled Demo mode, no password) to view the other students; other students' profiles are view-only.
 
 ## Files (skillbridge/)
-- `index.html`, `css/style.css`: page and styles (design tokens, logical CSS properties for RTL).
-- `js/data.js`: seed students and listings, skills catalogue, courses, Arabic label maps.
-- `js/courses.js`: verified course list with links, matched to skills by skill key.
-- `js/scoring.js`: ALL the math (pure functions): scoring, ranking, Top 3, What-If, validation, filter.
-- `js/store.js`: localStorage load/save/reset, profile and listing changes, JSON import/export.
-- `js/i18n.js`: English and Arabic dictionaries, `t()`, `setLang()`, label lookup.
-- `js/ui.js`: DOM helpers (text only, never innerHTML), dialogs, toasts, all screens.
-- `js/app.js`: state, actions, header, tabs, boot.
+- `server.js`, `server/db.js`, `server/api.js`: static server, SQLite database, JSON API (register, login, logout, me, students, profile, listings). Parameterised SQL only; passwords hashed with salted scrypt; session cookie is HttpOnly and SameSite=Lax; roles checked on the server.
+- `index.html`, `css/tokens.css`, `css/style.css`: page, design tokens, styles (logical properties for RTL).
+- `js/scoring.js`: ALL the match math (pure functions). Unchanged logic since Phase 1.
+- `js/data.js`, `js/courses.js`, `js/store.js`, `js/i18n.js`: seed data, verified courses, helpers, English/Arabic text.
+- `js/api.js`, `js/icons.js`, `js/ui.js`, `js/pages.js`, `js/app.js`: client calls, inline SVG, screens, public pages, router and state. Text only, never innerHTML.
 - `tests/`: Node tests; `tests/e2e/`: browser tests (the only place with dependencies).
-
-## Course suggestions and Omanisation tag
-- Top 3 shows up to 2 matching courses per skill (free first) as links that open in a new tab. Skills without a match keep the built-in suggestion or a search hint.
-- Employers can mark a listing as an Omanisation priority role. It shows a badge and enables the "Omanisation roles only" filter. It is a label only: it never changes any percentage, the order, or the Top 3.
 
 ## Scoring formula
 - Levels: Beginner 1, Intermediate 2, Advanced 3. Weights: Essential 2 pts, Desirable 1 pt.
 - Skill at or above the required level = full weight; below but present = half; missing = 0.
-- Match % = earned / total x 100, rounded to the nearest whole number, .5 rounds up.
-- Integer half-points (Essential 4, Desirable 2) avoid the float bug: `23/40*100 = 57.49999999999999`, so `Math.round` gives 57 but the correct answer is 58.
-  `pct = Math.floor((200*earnedHp + totalHp) / (2*totalHp))`; total 0 gives 0%.
+- Match % = earned / total x 100, rounded to the nearest whole number, .5 rounds up (integer half-points avoid the float bug `23/40*100 = 57.49999999999999`).
 - Sort: % desc, earned points desc, English title A-Z.
-- Top 3: for each skill, gain = sum over ALL listings of (full points - current points); rank by gain, then number of listings, then name A-Z.
-- Skill names match after trim, collapse spaces, lowercase.
+- Top 3: gain summed over ALL listings, then number of listings, then name A-Z.
+- The Omanisation tag is a label and a filter only; it never changes a percentage, the order or the Top 3.
 
 ## Tests
 ```
@@ -39,6 +43,10 @@ node tests/store.test.js
 node tests/i18n.test.js
 node tests/courses.test.js
 node tests/reference.test.js     # 2000 random cases against a separate exact implementation
+node --test tests/api.test.js    # server and database tests
 cd tests/e2e && npm install && npx playwright install chromium && node app.spec.js
 ```
-Each prints PASS/FAIL per case and exits with code 1 on any failure. Browser screenshots go to `tests/e2e/shots/`.
+Each prints PASS/FAIL and exits non-zero on failure. Browser screenshots go to `tests/e2e/shots/`; results to `tests/e2e/results.json`.
+
+## Making a zip to hand in
+Zip the project folder but leave out `skillbridge/tests/e2e/node_modules`, `skillbridge/tests/e2e/shots`, `skillbridge/data` and `.git`. Everything else is small and needs no install.

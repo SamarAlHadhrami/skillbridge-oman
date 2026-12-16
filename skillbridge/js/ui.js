@@ -24,32 +24,46 @@ var SB = (typeof window !== 'undefined') ? (window.SB = window.SB || {}) : {};
     return n;
   }
 
-  // Show a message for 3 seconds in the bottom corner
+  // True when the user asked for less motion
+  function reduced() { return typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches; }
+
+  // Remove a node after its exit animation (immediately when motion is reduced)
+  function leave(node, ms) {
+    if (!node.parentNode) return;
+    if (reduced()) { node.parentNode.removeChild(node); return; }
+    node.classList.add('leaving');
+    setTimeout(function () { if (node.parentNode) node.parentNode.removeChild(node); }, ms || 180);
+  }
+
+  // Show a message for 3 seconds in the bottom corner (stacked, slides in and out)
   function toast(message) {
     var box = document.getElementById('toasts');
     if (!box) return;
-    var item = el('div', { class: 'toast' }, message);
+    var item = el('div', { class: 'toast', role: 'status' }, [SB.icons.icon('check', 16), el('span', null, message)]);
     box.appendChild(item);
-    setTimeout(function () { if (item.parentNode) item.parentNode.removeChild(item); }, 3000);
+    while (box.children.length > 3) box.removeChild(box.firstChild);
+    setTimeout(function () { leave(item, 200); }, 3000);
   }
 
   // Open a modal dialog; Esc closes, Tab stays inside, focus returns to opener
   function dialog(title, body, opts) {
     var opener = document.activeElement, overlay, box;
     function close() {
-      var i = dialogs.indexOf(api); if (i >= 0) dialogs.splice(i, 1);
-      if (overlay.parentNode) overlay.parentNode.removeChild(overlay);
+      var i = dialogs.indexOf(api); if (i < 0) return; dialogs.splice(i, 1);
+      leave(overlay, 180);
       if (opener && opener.focus && document.body.contains(opener)) opener.focus();
       if (opts && opts.onClose) opts.onClose();
     }
     var api = { close: close, box: null };
     box = el('div', { class: 'dialog', role: 'dialog', 'aria-modal': 'true', 'aria-label': title, tabindex: '-1' }, [
-      el('h2', { class: 'dialog-title' }, title), body
+      el('div', { class: 'dialog-head' }, [el('h2', { class: 'dialog-title' }, title),
+        el('button', { class: 'btn btn-ghost btn-icon', type: 'button', 'aria-label': SB.i18n.t('a11y.close'), onclick: close }, SB.icons.icon('x', 18))]),
+      body
     ]);
     overlay = el('div', { class: 'overlay', onmousedown: function (e) { if (e.target === overlay) close(); } }, box);
     api.box = box; dialogs.push(api);
     document.body.appendChild(overlay);
-    var first = box.querySelector('button, input, select, textarea');
+    var first = box.querySelector('.dialog-actions button, input, select, textarea, button');
     (first || box).focus();
     return api;
   }
@@ -99,8 +113,8 @@ var SB = (typeof window !== 'undefined') ? (window.SB = window.SB || {}) : {};
   }
 
   // Select built from [{value, text}] options
-  function select(options, value, onchange, aria, cls) {
-    return el('select', { class: 'select ' + (cls || ''), 'aria-label': aria, onchange: onchange },
+  function select(options, value, onchange, aria, cls, disabled) {
+    return el('select', { class: 'select ' + (cls || ''), 'aria-label': aria, disabled: disabled, onchange: onchange },
       options.map(function (o) { return el('option', { value: o.value, selected: o.value === value }, o.text); }));
   }
 
@@ -173,9 +187,40 @@ var SB = (typeof window !== 'undefined') ? (window.SB = window.SB || {}) : {};
     d = dialog(T('gap.title', { title: SB.i18n.listingTitle(item.listing) }), body);
   }
 
+  var shownPct = {}; // listing id -> last displayed percent
+
+  // Count the percent up and fill the bar (NumberFlow style); skipped when motion is reduced
+  function animateCard(pctNode, fillNode, id, value) {
+    var prev = shownPct[id]; shownPct[id] = value;
+    if (reduced() || prev === value) return;
+    var from = prev === undefined ? 0 : prev, t0 = null;
+    pctNode.textContent = from + '%'; fillNode.style.width = from + '%';
+    requestAnimationFrame(function () {
+      fillNode.style.width = value + '%';
+      requestAnimationFrame(function step(ts) {
+        if (t0 === null) t0 = ts;
+        var k = Math.min(1, (ts - t0) / 350);
+        pctNode.textContent = Math.round(from + (value - from) * k) + '%';
+        if (k < 1) requestAnimationFrame(step);
+      });
+    });
+  }
+
+  // Empty state with a small illustration
+  function emptyState(text) { return el('div', { class: 'empty' }, [SB.icons.empty(), el('p', null, text)]); }
+
+  // Loading placeholder cards
+  function skeleton(n) {
+    var cards = [];
+    for (var i = 0; i < (n || 4); i++) cards.push(el('div', { class: 'card skeleton', 'aria-hidden': 'true' }, [el('div', { class: 'sk sk-line w60' }), el('div', { class: 'sk sk-line w40' }), el('div', { class: 'sk sk-bar' })]));
+    return el('div', { class: 'grid', role: 'status', 'aria-label': T('loading') }, cards);
+  }
+
   // One job card with Gap report and Show math
   function jobCard(item, ctx) {
     var l = item.listing, s = item.score, open = !!ctx.ui.math[l.id];
+    var pctNode = el('div', { class: 'pct', 'aria-label': s.pct + '%' }, s.pct + '%'), fillNode = el('div', { class: 'bar-fill', style: 'width:' + s.pct + '%' });
+    animateCard(pctNode, fillNode, l.id, s.pct);
     return el('article', { class: 'card job' + (ctx.ui.highlightId === l.id ? ' highlight' : ''), 'data-id': l.id }, [
       el('div', { class: 'job-top' }, [
         el('span', { class: 'rank', title: T('matches.rank', { n: item.rank }) }, '#' + item.rank),
@@ -183,13 +228,11 @@ var SB = (typeof window !== 'undefined') ? (window.SB = window.SB || {}) : {};
           el('h3', { class: 'job-title' }, SB.i18n.listingTitle(l)),
           el('p', { class: 'muted' }, L('sectors', l.sector) + ' - ' + L('locations', l.location)),
           el('div', { class: 'badges' }, [el('span', { class: 'badge' }, T('type.' + l.type)),
-            SB.data.visionSectors.indexOf(l.sector) >= 0 ? el('span', { class: 'badge badge-vision' }, T('badge.vision')) : null,
             l.omanisation === true ? el('span', { class: 'badge badge-oman', tabindex: '0', title: T('omanisation.tip'), 'aria-label': T('omanisation.badge') + ': ' + T('omanisation.tip') }, T('omanisation.badge')) : null])
         ]),
-        el('div', { class: 'pct', 'aria-label': s.pct + '%' }, s.pct + '%')
+        pctNode
       ]),
-      el('div', { class: 'bar', role: 'progressbar', 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': String(s.pct) },
-        el('div', { class: 'bar-fill', style: 'width:' + s.pct + '%' })),
+      el('div', { class: 'bar', role: 'progressbar', 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': String(s.pct) }, fillNode),
       el('p', { class: 'muted small' }, [ltr(pts(s.earnedHp) + ' / ' + pts(s.totalHp)), ' ' + T('matches.pts')]),
       el('div', { class: 'card-actions' }, [
         el('button', { class: 'btn btn-outline', type: 'button', onclick: function () { gapDialog(item); } }, T('gap.button')),
@@ -210,7 +253,7 @@ var SB = (typeof window !== 'undefined') ? (window.SB = window.SB || {}) : {};
       var over = ranked.filter(function (x) { return x.score.pct >= 70; }).length;
       summary.textContent = T('matches.summary', { n: ranked.length, k: over });
       while (results.firstChild) results.removeChild(results.firstChild);
-      results.appendChild(ranked.length ? el('div', { class: 'grid' }, ranked.map(function (x) { return jobCard(x, ctx); })) : el('p', { class: 'empty' }, T('matches.empty')));
+      results.appendChild(ranked.length ? el('div', { class: 'grid' }, ranked.map(function (x) { return jobCard(x, ctx); })) : emptyState(T('matches.empty')));
     }
     var sectors = [];
     ctx.state.listings.forEach(function (l) { if (sectors.indexOf(l.sector) < 0) sectors.push(l.sector); });
@@ -238,19 +281,20 @@ var SB = (typeof window !== 'undefined') ? (window.SB = window.SB || {}) : {};
     var skillRows = st.skills.map(function (sk) {
       return el('li', { class: 'skill-row' }, [
         el('span', { class: 'skill-name' }, L('skill', sk.name)),
-        select(levelOptions(), sk.level, function (e) { act.setSkillLevel(sk.name, e.target.value); }, sk.name + ' ' + T('profile.level')),
-        el('button', { class: 'btn btn-ghost btn-icon', type: 'button', 'aria-label': T('profile.remove', { skill: sk.name }),
-          onclick: function () { act.removeSkill(sk.name); } }, '\u2715')
+        select(levelOptions(), sk.level, function (e) { act.setSkillLevel(sk.name, e.target.value); }, sk.name + ' ' + T('profile.level'), '', ctx.readOnly),
+        el('button', { class: 'btn btn-ghost btn-icon', type: 'button', 'aria-label': T('profile.remove', { skill: sk.name }), disabled: ctx.readOnly,
+          onclick: function () { act.removeSkill(sk.name); } }, SB.icons.icon('x', 18))
       ]);
     });
     function saveEdit() { act.saveStudent(document.getElementById('pf-name').value, document.getElementById('pf-major').value); }
     return el('section', { class: 'stack' }, [
       el('h2', { class: 'section-title' }, T('profile.title')),
+      ctx.readOnly ? el('div', { class: 'note note-row' }, [el('span', null, T('readonly.note', { name: st.name })), el('button', { class: 'btn btn-outline', type: 'button', onclick: act.viewSelf }, T('readonly.back'))]) : null,
       el('div', { class: 'card stack' }, [
         el('h3', null, T('profile.edit')),
         el('div', { class: 'row' }, [
-          field(T('profile.name'), el('input', { class: 'input', type: 'text', maxlength: '80', value: st.name, id: 'pf-name', onchange: saveEdit })),
-          field(T('profile.major'), el('input', { class: 'input', type: 'text', maxlength: '80', value: st.major, id: 'pf-major', onchange: saveEdit }))
+          field(T('profile.name'), el('input', { class: 'input', type: 'text', maxlength: '80', value: st.name, id: 'pf-name', disabled: ctx.readOnly, onchange: saveEdit })),
+          field(T('profile.major'), el('input', { class: 'input', type: 'text', maxlength: '80', value: st.major, id: 'pf-major', disabled: ctx.readOnly, onchange: saveEdit }))
         ]),
         errorList(ui.errors.edit)
       ]),
@@ -258,21 +302,12 @@ var SB = (typeof window !== 'undefined') ? (window.SB = window.SB || {}) : {};
         el('h3', null, T('profile.skills')),
         skillRows.length ? el('ul', { class: 'skill-list' }, skillRows) : el('p', { class: 'muted' }, T('profile.noSkills')),
         el('div', { class: 'row row-end' }, [
-          field(T('profile.skillName'), bound(ctx, 'pf.skill', { list: 'dl-skills', maxlength: '60', id: 'pf-skill' })),
-          field(T('profile.level'), select(levelOptions(), ui.fields['pf.level'] || 'Beginner', function (e) { ui.fields['pf.level'] = e.target.value; }, T('profile.level'))),
-          el('button', { class: 'btn', type: 'button', onclick: function () { act.addSkill(ui.fields['pf.skill'], ui.fields['pf.level'] || 'Beginner'); } }, T('profile.addSkill'))
+          field(T('profile.skillName'), bound(ctx, 'pf.skill', { list: 'dl-skills', maxlength: '60', id: 'pf-skill', disabled: ctx.readOnly })),
+          field(T('profile.level'), select(levelOptions(), ui.fields['pf.level'] || 'Beginner', function (e) { ui.fields['pf.level'] = e.target.value; }, T('profile.level'), '', ctx.readOnly)),
+          el('button', { class: 'btn', type: 'button', disabled: ctx.readOnly, onclick: function () { act.addSkill(ui.fields['pf.skill'], ui.fields['pf.level'] || 'Beginner'); } }, T('profile.addSkill'))
         ]),
         errorList(ui.errors.skill), skillDatalist(ctx)
       ]),
-      el('div', { class: 'card stack' }, [
-        el('h3', null, T('profile.newStudent')),
-        el('div', { class: 'row row-end' }, [
-          field(T('profile.name'), bound(ctx, 'ns.name', { id: 'ns-name' })),
-          field(T('profile.major'), bound(ctx, 'ns.major', { id: 'ns-major' })),
-          el('button', { class: 'btn', type: 'button', onclick: function () { act.addStudent(ui.fields['ns.name'], ui.fields['ns.major']); } }, T('profile.addStudent'))
-        ]),
-        errorList(ui.errors.student)
-      ])
     ]);
   }
 
@@ -336,7 +371,7 @@ var SB = (typeof window !== 'undefined') ? (window.SB = window.SB || {}) : {};
             el('span', { class: 'badge' }, T('course.' + c.cost))
           ] : [el('span', { class: 'muted' }, T('course.fallback', { skill: L('skill', s.name) }))])
         ]);
-      })) : el('p', { class: 'empty' }, T('top3.empty'))
+      })) : emptyState(T('top3.empty'))
     ]);
   }
 
@@ -378,7 +413,7 @@ var SB = (typeof window !== 'undefined') ? (window.SB = window.SB || {}) : {};
         el('h3', null, T('whatif.changes')),
         changeItems.length ? el('ul', { class: 'skill-list' }, changeItems) : el('p', { class: 'muted' }, T('whatif.noChanges')),
         el('div', { class: 'row' }, [
-          el('button', { class: 'btn', type: 'button', disabled: ui.changes.length ? null : true, onclick: act.wiSave }, T('whatif.save')),
+          el('button', { class: 'btn', type: 'button', disabled: (ui.changes.length && !ctx.readOnly) ? null : true, onclick: act.wiSave }, T('whatif.save')),
           el('button', { class: 'btn btn-outline', type: 'button', onclick: act.wiClear }, T('whatif.clear'))
         ])
       ]),
@@ -390,6 +425,6 @@ var SB = (typeof window !== 'undefined') ? (window.SB = window.SB || {}) : {};
     ]);
   }
 
-  SB.ui = { whatif: whatif, top3: top3, el: el, toast: toast, dialog: dialog, confirmDialog: confirmDialog, matches: matches, profile: profile, employer: employer, T: T, L: L, field: field, select: select, bound: bound, errorList: errorList, pts: pts, levelOptions: levelOptions, skillDatalist: skillDatalist };
+  SB.ui = { skeleton: skeleton, emptyState: emptyState, reduced: reduced, leave: leave, whatif: whatif, top3: top3, el: el, toast: toast, dialog: dialog, confirmDialog: confirmDialog, matches: matches, profile: profile, employer: employer, T: T, L: L, field: field, select: select, bound: bound, errorList: errorList, pts: pts, levelOptions: levelOptions, skillDatalist: skillDatalist };
 })();
 if (typeof module !== 'undefined' && module.exports) module.exports = SB.ui;
