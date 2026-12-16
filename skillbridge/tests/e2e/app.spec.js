@@ -722,6 +722,22 @@ test('My applications', 'student sees own applications with simple statuses, can
   await q.click('#tab-applications'); await q.waitForSelector('.app-row'); eq(await q.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'overflow');
 });
 
+test('Career hub', 'tab shows Top 3, skills in demand, roadmap and every skill per job; labels in EN and AR; no overflow at 390px', async p => {
+  await demoStudent(p); await goTab(p, 'top3', '.top-card');
+  eq((await p.textContent('#tab-top3')).trim(), 'Career hub');
+  eq(await p.$$eval('.top-card', c => c.length), 3);
+  ok((await p.$$eval('.demand-row', r => r.length)) >= 3, 'demand rows');
+  eq(await p.$eval('.demand-row', r => r.querySelector('strong').textContent), 'English', 'most asked skill first');
+  ok((await p.$$eval('.road-step', r => r.length)) >= 1, 'roadmap steps');
+  eq(await p.$$eval('.hub-job', r => r.length), 7, 'one block per listing');
+  await p.click('.hub-job summary'); ok((await p.$$eval('.hub-job[open] .hub-skill', r => r.length)) >= 2, 'skills listed');
+  ok((await p.$$eval('.hub-job[open] .hub-skill[data-status]', r => r.map(x => x.dataset.status))).every(x => ['met', 'below', 'missing'].includes(x)));
+  await p.setViewportSize({ width: 390, height: 800 });
+  eq(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, 'no overflow');
+  await p.setViewportSize({ width: 1280, height: 800 });
+  await toggleLang(p); await p.waitForFunction(() => document.documentElement.lang === 'ar');
+  ok((await p.textContent('#tab-top3')).includes('مركز المسار'));
+});
 run(tests).then(({ results, fail }) => {
   fs.writeFileSync(path.join(__dirname, 'results.json'), JSON.stringify(results, null, 1));
   console.log(fail ? fail + ' FAILED of ' + results.length : 'ALL ' + results.length + ' PASSED');

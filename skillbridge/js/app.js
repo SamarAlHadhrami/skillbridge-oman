@@ -2,7 +2,7 @@
 (function () {
   var t = function (k, p) { return SB.i18n.t(k, p); }, el = SB.ui.el, ic = SB.icons.icon;
   var STUDENT_TABS = ['matches', 'profile', 'whatif', 'top3', 'applications'];
-  var TAB_ICON = { matches: 'matches', profile: 'profile', whatif: 'whatif', top3: 'top3', applications: 'inbox' };
+  var TAB_ICON = { matches: 'matches', profile: 'profile', whatif: 'whatif', top3: 'trendUp', applications: 'inbox' };
   var DEMO = { student: 'aisha@demo.om', employer: 'employer@demo.om' }, DEMO_PASSWORD = 'demo1234';
   var S = { me: null, demo: true, students: [], listings: [], loaded: false, viewId: null, booted: false, loading: false };
   var lang = readLang();
@@ -367,7 +367,7 @@
     if (ui.tab === 'applications') return SB.applicationsPage.page(ctx);
     if (ui.tab === 'profile') return SB.ui.profile(ctx);
     if (ui.tab === 'whatif') return SB.ui.whatif(ctx);
-    if (ui.tab === 'top3') return SB.ui.top3(ctx);
+    if (ui.tab === 'top3') return SB.hubPage.page(ctx);
     return SB.ui.matches(ctx);
   }
 
