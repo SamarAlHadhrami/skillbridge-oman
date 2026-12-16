@@ -90,10 +90,10 @@ test('Auth: register employer', 'register employer lands in the employer area wi
   eq(await p.locator('#tab-matches').count(), 0, 'employers have no student tabs');
 });
 test('Auth: register errors', 'empty form, bad email, short password and duplicate email each show a clear error', async p => {
-  await p.goto(p.base + '/#/register'); await p.click('#register-submit');
+  await p.goto(p.base + '/#/register'); await p.click('#register-submit'); await p.waitForSelector('.errors li');
   let e = await p.$$eval('.errors li', l => l.map(x => x.textContent)); ok(e.length >= 3, 'empty: ' + e);
   ok(await p.locator('.invalid').count() >= 3, 'invalid highlight');
-  await p.fill('#au-name', 'A B'); await p.fill('#au-major', 'M'); await p.fill('#au-email', 'not-an-email'); await p.fill('#au-password', 'short'); await p.click('#register-submit');
+  await p.fill('#au-name', 'A B'); await p.fill('#au-major', 'M'); await p.fill('#au-email', 'not-an-email'); await p.fill('#au-password', 'short'); await p.click('#register-submit'); await p.waitForFunction(() => /8 characters/.test((document.querySelector('.errors') || {}).textContent || ''));
   e = await p.$$eval('.errors li', l => l.map(x => x.textContent)); ok(e.some(x => x.includes('valid email')) && e.some(x => x.includes('8 characters')), e.join('|'));
   await p.fill('#au-email', 'aisha@demo.om'); await p.fill('#au-password', 'longenough1'); await p.click('#register-submit');
   await p.waitForFunction(() => /already registered/.test((document.querySelector('.errors') || {}).textContent || ''));
@@ -429,7 +429,7 @@ test('Crawler EN+AR', 'click every button and tab on every screen in EN and AR: 
     await demoStudent(p);
     for (const k of ['matches', 'profile', 'whatif', 'top3']) {
       await goTab(p, k, 'main h2'); const n = await p.locator('main button').count();
-      for (let i = 0; i < n; i++) { const b = p.locator('main button').nth(i); if ((await b.count()) && await b.isVisible() && await b.isEnabled() && (await b.getAttribute('id')) !== 'cv-import') await b.click({ timeout: 4000 }).catch(async e => { if (!(await b.count())) return; throw new Error('click failed on ' + k + ' #' + i + ': ' + (await b.evaluate(x => x.outerHTML.slice(0, 120)).catch(() => '?'))); }); while (await p.locator('.dialog').count()) await p.keyboard.press('Escape'); }
+      for (let i = 0; i < n; i++) { const b = p.locator('main button').nth(i); try { if ((await b.count()) && await b.isVisible({ timeout: 2000 }) && await b.isEnabled({ timeout: 2000 }) && (await b.getAttribute('id', { timeout: 2000 })) !== 'cv-import') await b.click({ timeout: 4000 }); } catch (e) { if ((await b.count()) && !(await b.isDisabled().catch(() => true))) throw new Error('click failed on ' + k + ' #' + i + ': ' + e.message.split('\n')[0]); } while (await p.locator('.dialog').count()) await p.keyboard.press('Escape'); }
       ok(await p.locator('main').isVisible());
     }
     await p.click('header button:has(svg) >> nth=-2'); const nb = await p.locator('.dialog button').count();
@@ -579,6 +579,46 @@ test('CV: guards and strength', 'anonymous and employer cannot open onboarding; 
   await goTab(p, 'profile', '#strength'); eq(await p.getAttribute('#strength [role=progressbar]', 'aria-valuenow'), '100'); ok((await p.textContent('#strength')).includes('7 of 5 skills'));
   await switchTo(p, 'Khalid Al Harthi'); ok((await p.textContent('#strength')).includes('6 of 5')); ok(await p.isDisabled('#cv-import'), 'import is off in read-only view');
   await p.click('#tab-matches'); await p.waitForSelector('.job'); await switchTo(p, 'Aisha Al Balushi'); await p.waitForSelector('.job'); eq(await cards(p), before, 'scores unchanged');
+});
+
+// ---------- gap report: groups, counts, courses ----------
+const gapCounts = p => p.$$eval('.gap-group', g => g.map(x => [x.dataset.status, x.querySelector('.gap-count').textContent, x.querySelectorAll('.gap-row').length]));
+test('Gap report: groups and courses', 'dialog has Met / Below level / Missing groups with counts, a courses button that expands, https new-tab links with noopener, "No course listed yet", closes with Escape', async p => {
+  await demoStudent(p);
+  await p.locator('.job', { hasText: 'Junior Data Analyst' }).locator('button:has-text("Gap report")').click();
+  eq(await gapCounts(p), [['met', '2', 2], ['below', '1', 1], ['missing', '2', 2]]);
+  const heads = await p.$$eval('.gap-head', h => h.map(x => x.textContent.replace(/\d+$/, '').trim())); eq(heads, ['Met', 'Below level', 'Missing']);
+  ok(await p.locator('.gap-head svg').count() === 3, 'icons in the headers');
+  const below = await p.textContent('.gap-below'); ok(below.includes('SQL') && below.includes('Essential') && below.includes('Beginner -> needs Intermediate'), below);
+  ok((await p.textContent('.gap-met')).includes('Required: Intermediate'), 'met rows show required level');
+  eq(await p.locator('#gap-courses').count(), 0, 'courses hidden until the button is pressed');
+  eq(await p.getAttribute('#gap-courses-btn', 'aria-expanded'), 'false');
+  await p.click('#gap-courses-btn'); await p.waitForSelector('#gap-courses');
+  eq(await p.getAttribute('#gap-courses-btn', 'aria-expanded'), 'true'); ok((await p.textContent('#gap-courses-btn')).includes('Hide'));
+  const sections = await p.$$eval('#gap-courses .gap-course-skill', s => s.map(x => x.querySelector('h4').textContent)); eq(sections, ['SQL', 'Data Analysis', 'Power BI']);
+  const links = await p.$$eval('#gap-courses a', a => a.map(x => ({ href: x.href, target: x.target, rel: x.rel })));
+  ok(links.length >= 1 && links.length <= 6, 'links ' + links.length); for (const l of links) ok(l.href.startsWith('https://') && l.target === '_blank' && l.rel.includes('noopener'), JSON.stringify(l));
+  const sql = await p.textContent('#gap-courses .gap-course-skill:nth-child(1)'); ok(sql.includes('Free') || sql.includes('Paid'), sql);
+  ok((await p.textContent('#gap-courses')).includes('No course listed yet'), 'a skill with no course says so');
+  ok(await p.evaluate(() => document.querySelector('.dialog').scrollWidth <= document.querySelector('.dialog').clientWidth + 1));
+  await p.click('#gap-courses-btn'); ok(await p.isHidden('#gap-courses'), 'button toggles it off again');
+  await p.keyboard.press('Escape'); eq(await p.locator('.dialog').count(), 0);
+  // a listing fully met shows no button
+  await p.locator('.job', { hasText: 'Software Developer Intern' }).locator('button:has-text("Gap report")').click();
+  eq(await gapCounts(p), [['met', '5', 5], ['below', '0', 0], ['missing', '0', 0]]); eq(await p.locator('#gap-courses-btn').count(), 0); ok((await p.textContent('.dialog')).includes('no courses are needed'));
+});
+test('Gap report: Arabic at 390px', 'Arabic dialog with RTL, translated groups, courses and no-course text, no overflow at 390px, focus stays in the dialog', async (p, env) => {
+  const q = await env.newPage({ viewport: { width: 390, height: 800 } });
+  await q.goto(q.base + '/#/login'); await q.click('.lang-btn'); await q.click('#demo-student'); await q.waitForSelector('.job');
+  await q.locator('.job', { hasText: 'محلل بيانات مبتدئ' }).locator('button').first().click();
+  eq(await q.evaluate(() => document.documentElement.dir), 'rtl'); eq(await gapCounts(q), [['met', '2', 2], ['below', '1', 1], ['missing', '2', 2]]);
+  const t = await q.textContent('.dialog'); ok(t.includes('مستوفاة') && t.includes('أقل من المطلوب') && t.includes('مفقودة') && t.includes('عرض الدورات المقترحة'), t.slice(0, 200));
+  await q.click('#gap-courses-btn'); await q.waitForSelector('#gap-courses'); const c = await q.textContent('#gap-courses'); ok(c.includes('لا توجد دورة مدرجة بعد'), c); ok((await q.textContent('#gap-courses-btn')).includes('إخفاء'));
+  eq(await q.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, 'page overflow');
+  eq(await q.evaluate(() => { const d = document.querySelector('.dialog'); return d.scrollWidth <= d.clientWidth + 1; }), true, 'dialog overflow');
+  await q.keyboard.press('Tab'); ok(await q.evaluate(() => !!document.activeElement.closest('.dialog')), 'focus stays inside');
+  await q.screenshot({ path: path.join(SHOTS, 'gap-courses-ar-390.png'), fullPage: false });
+  await q.keyboard.press('Escape'); eq(await q.locator('.dialog').count(), 0);
 });
 
 run(tests).then(({ results, fail }) => {

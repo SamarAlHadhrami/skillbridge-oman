@@ -122,7 +122,22 @@ img, svg { max-inline-size: 100%; }
 .chip-below { background: var(--below-soft); color: var(--below); }
 .chip-missing { background: var(--missing-soft); color: var(--missing); }
 .chip-neutral { background: var(--surface-2); color: var(--muted-fg); }
-.gap-group { margin-block-end: var(--s-4); }
+.gap-group { margin-block-end: var(--s-3); padding: var(--s-3); border-radius: var(--radius); border-inline-start: 4px solid var(--border); background: var(--surface-2); }
+.gap-met { border-inline-start-color: var(--met); background: var(--met-soft); }
+.gap-below { border-inline-start-color: var(--below); background: var(--below-soft); }
+.gap-missing { border-inline-start-color: var(--missing); background: var(--missing-soft); }
+.gap-head { display: flex; align-items: center; gap: var(--s-2); font-size: var(--fs-md, 1rem); }
+.gap-met .gap-head { color: var(--met); } .gap-below .gap-head { color: var(--below); } .gap-missing .gap-head { color: var(--missing); }
+.gap-count { margin-inline-start: auto; min-inline-size: 26px; text-align: center; padding: 0 var(--s-2); border-radius: var(--radius-pill); background: var(--surface); font-weight: 700; font-size: var(--fs-sm); }
+.gap-row { background: var(--surface); border-radius: var(--radius-sm, 8px); padding: var(--s-2) var(--s-3); }
+.gap-row-top { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); }
+.gap-detail { color: var(--fg); overflow-wrap: anywhere; }
+.gap-courses-wrap { display: grid; gap: var(--s-3); margin-block: var(--s-3); }
+.gap-courses { display: grid; gap: var(--s-3); animation: drawer-in var(--dur-3) var(--ease); }
+.gap-courses[hidden] { display: none; }
+.gap-course-skill h4 { margin: 0 0 var(--s-1); }
+.gap-course-list { list-style: none; padding: 0; margin: 0; display: grid; gap: var(--s-2); }
+.gap-course-list .course-item { background: var(--surface-2); border-radius: var(--radius-sm, 8px); padding: var(--s-2) var(--s-3); display: grid; gap: 2px; justify-items: start; overflow-wrap: anywhere; }
 .gap-list { margin-block-start: var(--s-2); display: flex; flex-direction: column; gap: var(--s-2); }
 
 /* filters, skills, forms */
