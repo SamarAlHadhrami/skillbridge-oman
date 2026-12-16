@@ -319,7 +319,7 @@ a { color: var(--brand); }
 /* buttons: flat, colour change only */
 .btn { border-radius: 8px; box-shadow: none; min-block-size: 44px; font-weight: 600; transition: background var(--dur-1) var(--ease), border-color var(--dur-1) var(--ease), color var(--dur-1) var(--ease); }
 .btn:hover { background: var(--brand-hover); box-shadow: none; transform: none; }
-.btn:active { transform: none; background: #122FA8; }
+.btn:active { transform: none; background: var(--brand-hover); }
 .btn-outline { background: var(--surface); color: var(--ink); border: 1px solid var(--line); }
 .btn-outline:hover { background: var(--tint); border-color: var(--brand); color: var(--brand-hover); box-shadow: none; }
 .btn-ghost:hover { background: var(--tint); color: var(--brand-hover); }
@@ -451,3 +451,24 @@ a { color: var(--brand); }
 .app-row { display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); flex-wrap: wrap; }
 .app-row-side { display: flex; align-items: center; gap: var(--s-3); flex-wrap: wrap; }
 .tab span { text-align: center; }
+
+/* ---------- soft hairline look: airy surfaces, 12px corners, tinted hover borders, clear focus ring ---------- */
+body { font-family: var(--font); letter-spacing: 0; }
+h1, h2, h3, .brand { letter-spacing: -0.02em; }
+[dir="rtl"] h1, [dir="rtl"] h2, [dir="rtl"] h3, [dir="rtl"] .brand { letter-spacing: 0; }
+.header { background: var(--surface); }
+.tabs { background: var(--surface); }
+.card, .dialog { border-radius: var(--radius); background: var(--surface); }
+.btn { border-radius: var(--radius-sm); }
+.btn:active { background: var(--brand-hover); }
+.chip, .badge { font-weight: 600; }
+input, select, textarea { border-radius: var(--radius-sm); border: 1px solid var(--line); background: var(--surface); }
+input:focus-visible, select:focus-visible, textarea:focus-visible { outline: none; border-color: var(--brand); box-shadow: 0 0 0 3px color-mix(in srgb, var(--brand) 20%, transparent); }
+.tab[aria-selected="true"] { color: var(--brand-hover); background: var(--brand-tint); }
+.empty, .empty-state { border: 1px dashed var(--line); border-radius: var(--radius); background: var(--surface); }
+@media (hover: hover) {
+  .card:hover { border-color: color-mix(in srgb, var(--brand) 40%, var(--line)); box-shadow: var(--shadow-hover); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .card:hover { box-shadow: none; }
+}
