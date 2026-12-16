@@ -115,7 +115,7 @@
         var fr = new FileReader(); fr.onload = function () { resolve(String(fr.result).replace(/^[^,]*,/, '')); }; fr.onerror = reject; fr.readAsDataURL(file);
       }).then(function (b64) { return SB.api.cvExtract({ filename: name, data: b64 }); }).then(function (r) {
         cv.busy = false;
-        if (!r.ok) { cv.errors = r.errors; return render(); }
+        if (!r.ok) { cv.errors = r.status === 404 ? [{ code: 'cv_unavailable' }] : r.errors; return render(); }
         act.cvAnalyze(r.data.text);
       }).catch(function () { cv.busy = false; cv.errors = [{ code: 'file_invalid' }]; render(); });
     },
