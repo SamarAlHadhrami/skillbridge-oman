@@ -244,9 +244,6 @@ img, svg { max-inline-size: 100%; }
   .scored-row { grid-template-columns: 1fr 52px; } .scored-row .bar { grid-column: 1 / -1; order: 3; }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
-}
 .card, .job { min-inline-size: 0; }
 
 /* CV onboarding and profile strength */
@@ -379,13 +376,72 @@ a { color: var(--brand); }
 .overlay { animation-duration: var(--dur-page); }
 .overlay.leaving .dialog { animation-duration: var(--dur-page); }
 .drawer, .gap-courses { animation: page-in-flat var(--dur-page) var(--ease); }
-.art-node { animation: none; }
 @media (max-width: 720px) {
   .tabs { background: var(--surface); backdrop-filter: none; }
   .job-top .pct { font-size: 34px; min-inline-size: 78px; }
 }
+.card-actions { align-items: center; }
+.app-status { align-self: center; padding: 4px 12px; }
+
+/* ================= Motion: landing and inside the app (all off for reduced motion) ================= */
+@keyframes fade-up { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+@keyframes fade-down { from { opacity: 0; transform: translateY(-8px); } to { opacity: 1; transform: none; } }
+@keyframes slide-in { from { opacity: 0; transform: translateX(28px) scale(.98); } to { opacity: 1; transform: none; } }
+@keyframes rise-in { from { opacity: 0; transform: translateY(10px) scale(.985); } to { opacity: 1; transform: none; } }
+@keyframes bar-grow { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+@keyframes float-y { 50% { transform: translateY(-6px); } }
+@keyframes pop-in { from { opacity: 0; transform: scale(.6); } to { opacity: 1; transform: none; } }
+
+/* landing: header drops in, hero copy rises in one line at a time, art slides in and floats */
+.landing { overflow-x: clip; }
+.hero-copy > * { animation: fade-up 520ms var(--ease) both; }
+.hero-copy > :nth-child(1) { animation-delay: 60ms; } .hero-copy > :nth-child(2) { animation-delay: 140ms; } .hero-copy > :nth-child(3) { animation-delay: 220ms; }
+.hero-copy > :nth-child(4) { animation-delay: 300ms; } .hero-copy > :nth-child(5) { animation-delay: 380ms; } .hero-copy > :nth-child(6) { animation-delay: 440ms; }
+.hero-visual { animation: slide-in 700ms var(--ease) 200ms both; }
+[dir="rtl"] .hero-visual { animation-name: slide-in-rtl; }
+@keyframes slide-in-rtl { from { opacity: 0; transform: translateX(-28px) scale(.98); } to { opacity: 1; transform: none; } }
+.art-node { animation: float-y 3.2s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }
+.art-node:nth-of-type(2n) { animation-delay: -1.1s; } .art-node:nth-of-type(3n) { animation-delay: -2.2s; }
+.step, .feature, .band-oman .band-inner, .quote, .footer-inner { animation: fade-up 560ms var(--ease) both; }
+.step:nth-child(2), .feature:nth-child(2) { animation-delay: 90ms; } .step:nth-child(3), .feature:nth-child(3) { animation-delay: 180ms; }
+.feature:nth-child(4) { animation-delay: 90ms; } .feature:nth-child(5) { animation-delay: 180ms; } .feature:nth-child(6) { animation-delay: 270ms; }
+.step-num { animation: pop-in 420ms var(--ease) 250ms both; }
+.feature-icon { transition: transform var(--dur-2) var(--ease), background var(--dur-1) var(--ease); }
+.feature:hover .feature-icon { transform: scale(1.08) rotate(-4deg); }
+/* below the fold: reveal as it scrolls into view where the browser supports it */
+@supports (animation-timeline: view()) {
+  .step, .feature, .band-oman .band-inner, .quote, .footer-inner { animation: fade-up linear both; animation-timeline: view(); animation-range: entry 0% entry 55%; animation-delay: 0s !important; }
+}
+.btn .icon { transition: transform var(--dur-2) var(--ease); }
+.btn:hover .icon { transform: translateX(3px); }
+[dir="rtl"] .btn-lg .icon { transform: scaleX(-1); }
+[dir="rtl"] .btn-lg:hover .icon { transform: scaleX(-1) translateX(3px); }
+[dir="rtl"] .btn:hover .icon { transform: none; }
+
+/* inside the app: lists rise in one after another on each page change; bars grow from zero */
+.page-enter .job, .page-enter .top-card, .page-enter .my-listing, .page-enter .closed-job, .page-enter .applicant, .page-enter .short-group, .page-enter .scored, .page-enter .card.stack, .page-enter .empty { animation: rise-in 360ms var(--ease) both; }
+.page-enter .job:nth-child(2), .page-enter .top-card:nth-child(2), .page-enter .my-listing:nth-child(2), .page-enter .applicant:nth-child(2) { animation-delay: 50ms; }
+.page-enter .job:nth-child(3), .page-enter .top-card:nth-child(3), .page-enter .my-listing:nth-child(3), .page-enter .applicant:nth-child(3) { animation-delay: 100ms; }
+.page-enter .job:nth-child(4), .page-enter .my-listing:nth-child(4), .page-enter .applicant:nth-child(4) { animation-delay: 150ms; }
+.page-enter .job:nth-child(5), .page-enter .my-listing:nth-child(5) { animation-delay: 200ms; }
+.page-enter .job:nth-child(6), .page-enter .my-listing:nth-child(6) { animation-delay: 250ms; }
+.page-enter .job:nth-child(n+7), .page-enter .my-listing:nth-child(n+7) { animation-delay: 300ms; }
+.page-enter .bar-fill { transform-origin: 0 50%; animation: bar-grow 700ms var(--ease) 150ms both; }
+[dir="rtl"] .page-enter .bar-fill { transform-origin: 100% 50%; }
+.job, .top-card, .my-listing, .applicant, .closed-job { transition: border-color var(--dur-1) var(--ease), transform var(--dur-2) var(--ease), box-shadow var(--dur-2) var(--ease); }
+.job:hover, .top-card:hover, .my-listing:hover, .applicant:hover, .closed-job:hover { transform: translateY(-3px); border-color: var(--brand); box-shadow: 0 10px 24px rgba(20, 24, 31, .08); }
+.btn:active { transform: scale(.97); }
+.tab .icon { transition: transform var(--dur-2) var(--ease); }
+.tab:hover .icon, .tab[aria-selected="true"] .icon { transform: translateY(-1px) scale(1.1); }
+.chip, .badge { transition: transform var(--dur-1) var(--ease); }
+.page-enter .app-status { animation: pop-in 300ms var(--ease) 200ms both; }
+.dialog { animation: rise-in 220ms var(--ease) both; }
+.toast { animation: toast-in 260ms var(--ease) both; }
+.gap-group { animation: fade-up 300ms var(--ease) both; }
+.gap-group:nth-child(2) { animation-delay: 60ms; } .gap-group:nth-child(3) { animation-delay: 120ms; }
+.skill-row, .gap-row { transition: background var(--dur-1) var(--ease); }
+.skill-row:hover { background: var(--tint); }
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
 }
-.card-actions { align-items: center; }
-.app-status { align-self: center; padding: 4px 12px; }
