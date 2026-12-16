@@ -112,6 +112,7 @@
   function panel(ctx) {
     if (ui.tab === 'matches') return SB.ui.matches(ctx);
     if (ui.tab === 'profile') return SB.ui.profile(ctx);
+    if (ui.tab === 'top3') return SB.ui.top3(ctx);
     if (ui.tab === 'employer') return SB.ui.employer(ctx);
     return el('p', { class: 'muted' }, t('tab.placeholder'));
   }

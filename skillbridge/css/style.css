@@ -101,3 +101,12 @@ h3 { font-size: 15px; font-weight: 600; }
 .chip-missing { background: var(--missing-soft); color: var(--missing); }
 .gap-group { margin-bottom: 16px; }
 .gap-list { list-style: none; padding: 0; margin: 8px 0 0; display: flex; flex-direction: column; gap: 8px; }
+
+/* top 3 */
+.grid3 { display: grid; gap: 12px; grid-template-columns: 1fr; }
+@media (min-width: 768px) { .grid3 { grid-template-columns: repeat(3, 1fr); } }
+.top-head { display: flex; align-items: center; gap: 12px; }
+.top-head h3 { overflow-wrap: anywhere; }
+.top-num { flex: none; width: 36px; height: 36px; border-radius: 50%; background: var(--primary); color: var(--primary-fg); display: grid; place-items: center; font-size: 18px; font-weight: 700; }
+.course { background: var(--muted); border-radius: var(--radius); padding: 12px; display: flex; flex-direction: column; gap: 4px; align-items: flex-start; }
+.course strong { overflow-wrap: anywhere; }

@@ -286,6 +286,27 @@ var SB = (typeof window !== 'undefined') ? (window.SB = window.SB || {}) : {};
     ]);
   }
 
-  SB.ui = { el: el, toast: toast, dialog: dialog, confirmDialog: confirmDialog, matches: matches, profile: profile, employer: employer, T: T, L: L, field: field, select: select, bound: bound, errorList: errorList, pts: pts, levelOptions: levelOptions, skillDatalist: skillDatalist };
+  // Top 3 tab: skills with the biggest point gain across ALL listings, with a course each
+  function top3(ctx) {
+    var top = ctx.student ? SB.scoring.topSkills(ctx.state.listings, ctx.student, 3) : [];
+    return el('section', { class: 'stack' }, [
+      el('h2', { class: 'section-title' }, T('top3.title')),
+      el('p', { class: 'muted small' }, T('top3.note')),
+      top.length ? el('div', { class: 'grid3' }, top.map(function (s, i) {
+        var c = SB.data.courses[s.key];
+        return el('article', { class: 'card stack-sm top-card', 'data-skill': s.key }, [
+          el('div', { class: 'top-head' }, [el('span', { class: 'top-num' }, String(i + 1)), el('h3', null, L('skill', s.name))]),
+          el('div', { class: 'badges' }, [el('span', { class: 'chip chip-below' }, T('top3.gain', { pts: pts(s.gainHp), n: s.listingCount }))]),
+          el('p', null, T('top3.learnTo', { level: T('level.' + s.targetLevel) })),
+          el('div', { class: 'course' }, c ? [
+            el('strong', null, c.course), el('div', { class: 'muted small' }, T('course.by', { provider: c.provider })),
+            el('span', { class: 'badge' }, T('course.' + c.cost))
+          ] : [el('span', { class: 'muted' }, T('course.fallback', { skill: L('skill', s.name) }))])
+        ]);
+      })) : el('p', { class: 'empty' }, T('top3.empty'))
+    ]);
+  }
+
+  SB.ui = { top3: top3, el: el, toast: toast, dialog: dialog, confirmDialog: confirmDialog, matches: matches, profile: profile, employer: employer, T: T, L: L, field: field, select: select, bound: bound, errorList: errorList, pts: pts, levelOptions: levelOptions, skillDatalist: skillDatalist };
 })();
 if (typeof module !== 'undefined' && module.exports) module.exports = SB.ui;

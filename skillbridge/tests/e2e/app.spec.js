@@ -194,6 +194,47 @@ test('Edge: XSS and long text', 'script tags in names/titles are text; long text
   eq(p.errs.length, 0);
 });
 
+// ---------- Phase 4 ----------
+const topCards = p => p.$$eval('.top-card', els => els.map(e => ({ skill: e.querySelector('h3').textContent, gain: e.querySelector('.chip').textContent, learn: e.querySelector('p').textContent, course: e.querySelector('.course').textContent })));
+test('M5,M9: Top 3 golden', 'Top 3 for s1, s2, s3 equals golden, with course cards', async p => {
+  await tab(p, 'top3');
+  let t = await topCards(p);
+  eq(t.map(x => x.skill), ['Communication', 'Customer Service', 'Data Analysis']);
+  eq(t.map(x => x.gain), ['+5 pts across 3 listings', '+4 pts across 2 listings', '+3 pts across 2 listings']);
+  eq(t.map(x => x.learn), ['Learn to: Advanced', 'Learn to: Intermediate', 'Learn to: Beginner']);
+  ok(t[0].course.includes('Search for a Communication course'), 'fallback');
+  ok(t[2].course.includes('Data Analysis with Python') && t[2].course.includes('Free'), 'course');
+  await selectStudent(p, 's2'); t = await topCards(p);
+  eq(t.map(x => x.skill), ['Customer Service', 'Problem Solving', 'Data Analysis']);
+  await selectStudent(p, 's3'); t = await topCards(p);
+  eq(t.map(x => x.skill), ['Problem Solving', 'SQL', 'Safety (HSE)']);
+  ok(t[1].course.includes('Intro to SQL'));
+  ok((await p.textContent('main')).includes('filters do not apply'));
+});
+test('M5: Top 3 reacts to profile', 'adding a skill in Profile changes Top 3', async p => {
+  await tab(p, 'profile');
+  await p.fill('#pf-skill', 'Data Analysis'); await p.selectOption('.card:has(#pf-skill) .row select', 'Beginner');
+  await p.click('button:has-text("Add skill")');
+  await tab(p, 'top3');
+  ok(!(await topCards(p)).some(x => x.skill === 'Data Analysis'), 'Data Analysis still in Top 3');
+});
+test('M5,Edge: Top 3 empty state and 0 skills', 'full-skill student sees empty message; 0-skill student sees 3 cards', async p => {
+  await tab(p, 'profile');
+  await p.fill('#ns-name', 'Nobody'); await p.fill('#ns-major', 'X'); await p.click('button:has-text("Add student")');
+  await tab(p, 'top3');
+  eq((await topCards(p)).length, 3);
+  // give the student every requirement at Advanced
+  const st = await store(p);
+  const names = [...new Set(st.listings.flatMap(l => l.skills.map(s => s.name)))];
+  await tab(p, 'profile');
+  for (const n of names) {
+    await p.fill('#pf-skill', n); await p.selectOption('.card:has(#pf-skill) .row select', 'Advanced');
+    await p.click('button:has-text("Add skill")');
+  }
+  await tab(p, 'top3');
+  ok((await p.textContent('main')).includes('You meet every requirement.'), 'empty state');
+});
+
 async function main() {
   const browser = await chromium.launch();
   let fail = 0;
