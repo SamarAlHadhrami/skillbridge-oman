@@ -191,15 +191,16 @@ var SB = (typeof window !== 'undefined') ? (window.SB = window.SB || {}) : {};
     return { ok: errors.length === 0, errors: errors };
   }
 
-  // Keyword + sector + type filter (keyword also checks Arabic labels if present)
-  function matchesFilter(listing, f) {
+  // Keyword + sector + type filter. arOf(kind, value) is optional: returns the Arabic label so Arabic keywords match
+  function matchesFilter(listing, f, arOf) {
     f = f || {};
     if (f.sector && listing.sector !== f.sector) return false;
     if (f.type && listing.type !== f.type) return false;
-    var q = String(f.q || '').trim().toLowerCase();
+    var q = String(f.q || '').trim().replace(/\s+/g, ' ').toLowerCase();
     if (!q) return true;
-    var hay = [listing.title, listing.sector, listing.location, listing.ar && listing.ar.title];
-    listing.skills.forEach(function (s) { hay.push(s.name); if (s.ar) hay.push(s.ar); });
+    var hay = [listing.title, listing.sector, listing.location, listing.type, listing.ar && listing.ar.title];
+    if (arOf) { hay.push(arOf('sectors', listing.sector), arOf('locations', listing.location), arOf('types', listing.type)); }
+    listing.skills.forEach(function (s) { hay.push(s.name); if (s.ar) hay.push(s.ar); if (arOf) hay.push(arOf('skill', s.name)); });
     return hay.some(function (h) { return h && String(h).toLowerCase().indexOf(q) >= 0; });
   }
 

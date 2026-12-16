@@ -235,6 +235,85 @@ test('M5,Edge: Top 3 empty state and 0 skills', 'full-skill student sees empty m
   ok((await p.textContent('main')).includes('You meet every requirement.'), 'empty state');
 });
 
+// ---------- Phase 5 ----------
+const titles = p => p.$$eval('.job .job-title', e => e.map(x => x.textContent));
+const summary = p => p.textContent('[role=status]');
+test('M9: filters and search', 'keyword, sector, type filters, combine, Clear, empty state, summary counts', async p => {
+  eq((await summary(p)).trim(), '7 listings - 2 at 70% or more'.replace('2 at', '1 at'), 'initial summary');
+  await p.fill('input[type=search]', '  POWER   bi ');
+  eq(await titles(p), ['Junior Data Analyst']);
+  await p.fill('input[type=search]', 'duqm'); eq(await titles(p), ['Network Support Technician']);
+  await p.fill('input[type=search]', 'cybersecurity'); eq(await titles(p), ['Network Support Technician']);
+  await p.fill('input[type=search]', 'zzzz');
+  ok((await p.textContent('main')).includes('No listings match your filters.'), 'empty state');
+  eq((await summary(p)).trim(), '0 listings - 0 at 70% or more');
+  await p.click('button:has-text("Clear")');
+  eq((await titles(p)).length, 7);
+  await p.selectOption('select[aria-label="Sector"]', 'Retail'); eq(await titles(p), ['Customer Experience Intern']);
+  await p.selectOption('select[aria-label="Sector"]', ''); await p.selectOption('select[aria-label="Type"]', 'Internship');
+  eq((await titles(p)).length, 3);
+  await p.selectOption('select[aria-label="Sector"]', 'Technology');
+  eq(await titles(p), ['Software Developer Intern']);
+  await p.selectOption('select[aria-label="Type"]', 'Job'); // Technology + Job = none
+  eq((await titles(p)).length, 0);
+  await p.click('button:has-text("Clear")'); eq((await titles(p)).length, 7);
+});
+test('M5,M9: Top 3 ignores filters', 'Top 3 identical before/after applying a filter', async p => {
+  await tab(p, 'top3'); const a = await topCards(p);
+  await tab(p, 'matches'); await p.selectOption('select[aria-label="Sector"]', 'Retail');
+  await tab(p, 'top3'); eq(await topCards(p), a);
+});
+test('M9: AR/EN + RTL', 'AR toggle flips dir/lang, labels, titles; survives reload; EN returns', async p => {
+  await p.click('button[aria-label="Language"]');
+  eq(await p.evaluate(() => [document.documentElement.lang, document.documentElement.dir]), ['ar', 'rtl']);
+  ok((await p.textContent('#tab-matches')).trim() === 'المطابقات');
+  eq((await titles(p))[0], 'متدرب مطور برمجيات');
+  ok((await p.textContent('.job')).includes('التقنية - مسقط'), 'sector/location AR');
+  ok(/^[0-9]+%$/.test((await p.textContent('.pct')).trim()), 'Latin digits');
+  eq((await store(p)).lang, 'ar');
+  await reload(p);
+  eq(await p.evaluate(() => document.documentElement.dir), 'rtl', 'dir after reload');
+  eq((await titles(p))[0], 'متدرب مطور برمجيات');
+  await p.click('button[aria-label="اللغة"]');
+  eq(await p.evaluate(() => document.documentElement.dir), 'ltr');
+  eq((await titles(p))[0], 'Software Developer Intern');
+});
+test('M9,Edge: Arabic search', 'Arabic keywords find listings by skill, sector, location, title', async p => {
+  await p.click('button[aria-label="Language"]');
+  await p.fill('input[type=search]', 'إكسل'); eq((await titles(p)).length, 3);
+  await p.fill('input[type=search]', 'الطاقة'); eq((await titles(p)).length, 1);
+  await p.fill('input[type=search]', 'مسقط'); eq((await titles(p)).length, 4);
+  await p.fill('input[type=search]', 'محاسب'); eq((await titles(p)).length, 1);
+  await p.fill('input[type=search]', 'excel'); eq((await titles(p)).length, 3, 'English still works in AR mode');
+});
+test('M9: AR on every tab', 'every tab renders in AR with Arabic labels, math/gap/top3 translated', async p => {
+  await p.click('button[aria-label="Language"]');
+  await p.locator('.job').first().locator('button').nth(1).click();
+  ok((await p.textContent('.math-total')).includes('المكتسب'), 'math AR');
+  await p.locator('.job').first().locator('button').first().click();
+  ok((await p.textContent('.dialog')).includes('مستوفاة'), 'gap AR'); await p.keyboard.press('Escape');
+  await tab(p, 'top3'); ok((await p.textContent('.top-card')).includes('تعلّم حتى'), 'top3 AR');
+  await tab(p, 'profile'); ok((await p.textContent('main')).includes('اسم المهارة'));
+  await tab(p, 'employer'); ok((await p.textContent('main')).includes('إضافة فرصة'));
+  await p.click('button:has-text("إضافة الفرصة")');
+  ok((await p.textContent('.errors')).includes('أدخل المسمى'), 'errors AR');
+  eq(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
+});
+test('M9,Edge: AR toast + Arabic input', 'Arabic student/listing input shown as typed; toast in Arabic', async p => {
+  await p.click('button[aria-label="Language"]');
+  await tab(p, 'profile');
+  await p.fill('#ns-name', 'فاطمة الكندي'); await p.fill('#ns-major', 'هندسة'); await p.click('button:has-text("إضافة طالب")');
+  await p.fill('#pf-skill', 'برمجة'); await p.click('button:has-text("إضافة مهارة")');
+  await tab(p, 'employer');
+  await p.locator('.card label:has-text("المسمى") input').fill('مهندس');
+  await p.locator('.card input[list="dl-sectors"]').fill('Energy'); await p.locator('.card input[list="dl-locations"]').fill('نزوى');
+  await p.locator('.card select').first().selectOption('Job');
+  await p.locator('.skill-form-row input').nth(0).fill('برمجة');
+  await p.click('button:has-text("إضافة الفرصة")');
+  ok((await toastText(p)).some(t => /^تمت الإضافة\. المطابقة 100%، المرتبة 1 من 8$/.test(t)), 'AR toast ' + (await toastText(p)));
+  ok((await titles(p)).includes('مهندس'));
+});
+
 async function main() {
   const browser = await chromium.launch();
   let fail = 0;

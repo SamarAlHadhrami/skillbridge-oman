@@ -3,7 +3,7 @@
   var t = SB.i18n.t, el = SB.ui.el;
   var TABS = ['matches', 'profile', 'whatif', 'top3', 'employer'];
   var state = SB.store.load();
-  var ui = { tab: 'matches', fields: {}, errors: {}, math: {}, highlightId: null,
+  var ui = { tab: 'matches', filters: { q: '', sector: '', type: '' }, fields: {}, errors: {}, math: {}, highlightId: null,
     employer: freshEmployer() };
 
   // Empty employer form draft

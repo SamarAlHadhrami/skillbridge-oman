@@ -110,3 +110,8 @@ h3 { font-size: 15px; font-weight: 600; }
 .top-num { flex: none; width: 36px; height: 36px; border-radius: 50%; background: var(--primary); color: var(--primary-fg); display: grid; place-items: center; font-size: 18px; font-weight: 700; }
 .course { background: var(--muted); border-radius: var(--radius); padding: 12px; display: flex; flex-direction: column; gap: 4px; align-items: flex-start; }
 .course strong { overflow-wrap: anywhere; }
+
+/* filters */
+.filters { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; margin-block: 12px; }
+.filters .field { flex: 0 1 160px; }
+.filters .field.grow { flex: 1 1 220px; }

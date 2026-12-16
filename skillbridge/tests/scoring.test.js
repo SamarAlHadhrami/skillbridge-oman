@@ -142,5 +142,17 @@ test('isHalfPct / exactPctText', function () {
   eq(S.exactPctText(6, 16), '37.5'); eq(S.exactPctText(8, 16), '50'); eq(S.exactPctText(6, 14), '42.86');
 });
 
+test('matchesFilter finds Arabic labels via arOf (skill, sector, location, type)', function () {
+  var I = require('../js/i18n.js');
+  var f = function (q) { return S.matchesFilter(L[0], { q: q }, I.arLabel); };
+  eq(f('إكسل'), true);        // skill Excel
+  eq(f('الطاقة'), true);      // sector Energy
+  eq(f('مسقط'), true);        // location Muscat
+  eq(f('وظيفة'), true);       // type Job
+  eq(f('الضيافة'), false);    // Hospitality skill is not in l1
+  eq(S.matchesFilter(L[0], { q: 'إكسل' }), false, 'without arOf Arabic skill must not match');
+  eq(I.getLang(), 'en', 'arLabel must not change the language');
+});
+
 console.log(fails ? fails + ' FAILED' : 'ALL PASSED');
 process.exit(fails ? 1 : 0);

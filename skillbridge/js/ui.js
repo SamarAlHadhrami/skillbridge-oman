@@ -195,13 +195,34 @@ var SB = (typeof window !== 'undefined') ? (window.SB = window.SB || {}) : {};
     ]);
   }
 
-  // Matches tab: all listings for the active student, sorted
+  // Matches tab: filter bar + sorted cards for the active student
   function matches(ctx) {
     if (!ctx.student) return el('p', { class: 'muted' }, T('matches.noStudent'));
-    var ranked = SB.scoring.rankListings(ctx.state.listings, ctx.student);
+    var f = ctx.ui.filters, results = el('div', null), summary = el('p', { class: 'muted', role: 'status' });
+    // Rebuild only the summary and cards (the search box keeps focus while typing)
+    function fill() {
+      var ranked = SB.scoring.rankListings(ctx.state.listings, ctx.student).filter(function (x) { return SB.scoring.matchesFilter(x.listing, f, SB.i18n.arLabel); });
+      var over = ranked.filter(function (x) { return x.score.pct >= 70; }).length;
+      summary.textContent = T('matches.summary', { n: ranked.length, k: over });
+      while (results.firstChild) results.removeChild(results.firstChild);
+      results.appendChild(ranked.length ? el('div', { class: 'grid' }, ranked.map(function (x) { return jobCard(x, ctx); })) : el('p', { class: 'empty' }, T('matches.empty')));
+    }
+    var sectors = [];
+    ctx.state.listings.forEach(function (l) { if (sectors.indexOf(l.sector) < 0) sectors.push(l.sector); });
+    var sectorOpts = [{ value: '', text: T('filter.all') }].concat(sectors.map(function (v) { return { value: v, text: L('sectors', v) }; }));
+    var typeOpts = [{ value: '', text: T('filter.all') }, { value: 'Job', text: T('type.Job') }, { value: 'Internship', text: T('type.Internship') }];
+    var box = el('input', { class: 'input', type: 'search', maxlength: '80', value: f.q, placeholder: T('filter.placeholder'), 'aria-label': T('filter.search'),
+      oninput: function (e) { f.q = e.target.value; fill(); } });
+    fill();
     return el('section', null, [
       el('h2', { class: 'section-title' }, T('matches.title')),
-      ranked.length ? el('div', { class: 'grid' }, ranked.map(function (x) { return jobCard(x, ctx); })) : el('p', { class: 'empty' }, T('matches.empty'))
+      el('div', { class: 'filters' }, [
+        field(T('filter.search'), box, 'grow'),
+        field(T('filter.sector'), select(sectorOpts, f.sector, function (e) { f.sector = e.target.value; fill(); }, T('filter.sector'))),
+        field(T('filter.type'), select(typeOpts, f.type, function (e) { f.type = e.target.value; fill(); }, T('filter.type'))),
+        el('button', { class: 'btn btn-outline', type: 'button', onclick: function () { ctx.ui.filters = { q: '', sector: '', type: '' }; ctx.act.render(); } }, T('filter.clear'))
+      ]),
+      summary, results
     ]);
   }
 
