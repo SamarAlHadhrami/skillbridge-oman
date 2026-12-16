@@ -188,6 +188,7 @@ var SB = (typeof window !== 'undefined') ? (window.SB = window.SB || {}) : {};
       var item = 'listings[' + idx + ']';
       if (!l || typeof l !== 'object') { errors.push({ code: 'shape_invalid', item: item }); return; }
       add(validateListing(l).errors, item);
+      if (l.omanisation !== undefined && typeof l.omanisation !== 'boolean') errors.push({ code: 'enum_invalid', item: item });
     });
     return { ok: errors.length === 0, errors: errors };
   }
@@ -197,6 +198,7 @@ var SB = (typeof window !== 'undefined') ? (window.SB = window.SB || {}) : {};
     f = f || {};
     if (f.sector && listing.sector !== f.sector) return false;
     if (f.type && listing.type !== f.type) return false;
+    if (f.omanisation && listing.omanisation !== true) return false;
     var q = String(f.q || '').trim().replace(/\s+/g, ' ').toLowerCase();
     if (!q) return true;
     var hay = [listing.title, listing.sector, listing.location, listing.type, listing.ar && listing.ar.title];

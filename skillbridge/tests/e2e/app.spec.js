@@ -202,13 +202,14 @@ test('M5,M9: Top 3 golden', 'Top 3 for s1, s2, s3 equals golden, with course car
   eq(t.map(x => x.skill), ['Communication', 'Customer Service', 'Data Analysis']);
   eq(t.map(x => x.gain), ['+5 pts across 3 listings', '+4 pts across 2 listings', '+3 pts across 2 listings']);
   eq(t.map(x => x.learn), ['Learn to: Advanced', 'Learn to: Intermediate', 'Learn to: Beginner']);
-  ok(t[0].course.includes('Search for a Communication course'), 'fallback');
+  ok(t[0].course.includes('Group Communication, Teamwork and Leadership') || t[0].course.includes('Workplace Communication'), 'Communication courses: ' + t[0].course);
   ok(t[2].course.includes('Data Analysis with Python') && t[2].course.includes('Free'), 'course');
   await selectStudent(p, 's2'); t = await topCards(p);
   eq(t.map(x => x.skill), ['Customer Service', 'Problem Solving', 'Data Analysis']);
   await selectStudent(p, 's3'); t = await topCards(p);
   eq(t.map(x => x.skill), ['Problem Solving', 'SQL', 'Safety (HSE)']);
-  ok(t[1].course.includes('Intro to SQL'));
+  ok(t[1].course.includes('CS50 SQL'), 'SQL course: ' + t[1].course);
+  ok(t[2].course.includes('Search for a Safety (HSE) course'), 'fallback text kept: ' + t[2].course);
   ok((await p.textContent('main')).includes('filters do not apply'));
 });
 test('M5: Top 3 reacts to profile', 'adding a skill in Profile changes Top 3', async p => {
@@ -447,6 +448,83 @@ test('Keyboard: dialogs', 'Esc closes, Tab stays inside, focus returns to opener
   await p.keyboard.press('Escape'); eq(await p.locator('.dialog').count(), 0);
 });
 
+// ---------- Phase 9 ----------
+test('Courses', 'Top 3 shows up to 2 real course links (free first, new tab, noopener); old suggestion / fallback kept', async p => {
+  await tab(p, 'top3');
+  const info = await p.$$eval('.top-card', cs => cs.map(c => ({ skill: c.querySelector('h3').textContent, links: [...c.querySelectorAll('a.course-link')].map(a => ({ href: a.href, target: a.target, rel: a.rel, text: a.textContent })), text: c.querySelector('.course').textContent })));
+  eq(info.map(x => x.skill), ['Communication', 'Customer Service', 'Data Analysis']);
+  eq(info[0].links.length, 2); eq(info[1].links.length, 1);
+  for (const l of info.flatMap(x => x.links)) { ok(l.href.startsWith('https://'), l.href); eq(l.target, '_blank'); ok(l.rel.includes('noopener')); }
+  ok(info[1].links[0].href === 'https://alison.com/course/customer-service-skills', info[1].links[0].href);
+  eq(info[2].links.length, 0); ok(info[2].text.includes('Data Analysis with Python'), 'old suggestion kept');
+  ok(info[0].text.includes('Free'), 'price shown');
+  await p.click('button[aria-label="Language"]');
+  ok((await p.textContent('.top-card .course')).includes('دورات مقترحة'), 'AR heading');
+  ok((await p.textContent('.top-card .course')).includes('مجاني'), 'AR price');
+});
+test('Omanisation: seed', 'no seed listing carries the Omanisation badge; filter shows empty state', async p => {
+  eq(await p.locator('.badge-oman').count(), 0);
+  await p.check('#f-oman');
+  eq((await titles(p)).length, 0);
+  ok((await p.textContent('main')).includes('No listings match your filters.'));
+  eq((await summary(p)).trim(), '0 listings - 0 at 70% or more');
+  await p.click('button:has-text("Clear")'); eq(await p.locator('#f-oman').isChecked(), false); eq((await titles(p)).length, 7);
+});
+async function addOmanListing(p, title, tag, lang) {
+  await tab(p, 'employer');
+  const L = lang === 'ar' ? { t: 'المسمى', add: 'إضافة الفرصة' } : { t: 'Title', add: 'Add listing' };
+  await p.locator(`.card label:has-text("${L.t}") input`).fill(title);
+  await p.locator('.card input[list="dl-sectors"]').fill('Retail'); await p.locator('.card input[list="dl-locations"]').fill('Muscat');
+  await p.locator('.card select').first().selectOption('Job');
+  await p.locator('.skill-form-row input').nth(0).fill('Excel');
+  if (tag) await p.check('#emp-oman');
+  await p.click(`button:has-text("${L.add}")`);
+}
+test('Omanisation: employer, badge, filter, persistence (EN)', 'checkbox sets the tag; badge with tooltip; filter; survives reload; export has the field', async p => {
+  await addOmanListing(p, 'Tagged Role', true, 'en');
+  await addOmanListing(p, 'Plain Role', false, 'en');
+  eq(await p.locator('.badge-oman').count(), 1);
+  const badge = p.locator('.job:has-text("Tagged Role") .badge-oman');
+  ok((await badge.getAttribute('title')).includes('never changes the match score'), 'tooltip');
+  eq(await p.locator('.job:has-text("Plain Role") .badge-oman').count(), 0);
+  await p.check('#f-oman'); eq(await titles(p), ['Tagged Role']);
+  await p.selectOption('select[aria-label="Type"]', 'Internship'); eq((await titles(p)).length, 0);
+  await p.click('button:has-text("Clear")');
+  await reload(p);
+  eq((await store(p)).listings.filter(l => l.omanisation).map(l => l.title), ['Tagged Role']);
+  eq(await p.locator('.badge-oman').count(), 1);
+  await p.click('button:has-text("Data")');
+  const [dl] = await Promise.all([p.waitForEvent('download'), p.click('button:has-text("Export JSON")')]);
+  const j = JSON.parse(fs.readFileSync(await dl.path(), 'utf8'));
+  eq(j.listings.map(l => l.omanisation), [false, false, false, false, false, false, false, true, false]);
+});
+test('Omanisation: tag never changes % or order', 'identical listings with and without the tag score the same and sort only by the normal rule', async p => {
+  const data = { students: [{ name: 'Same', major: 'X', skills: [{ name: 'Excel', level: 'Beginner' }] }], listings: [
+    { title: 'B Role', sector: 'Retail', location: 'Muscat', type: 'Job', omanisation: true, skills: [{ name: 'Excel', need: 'Essential', minLevel: 'Intermediate' }, { name: 'SQL', need: 'Desirable', minLevel: 'Beginner' }] },
+    { title: 'A Role', sector: 'Retail', location: 'Muscat', type: 'Job', skills: [{ name: 'Excel', need: 'Essential', minLevel: 'Intermediate' }, { name: 'SQL', need: 'Desirable', minLevel: 'Beginner' }] },
+    { title: 'C Role', sector: 'Retail', location: 'Muscat', type: 'Job', omanisation: true, skills: [{ name: 'Excel', need: 'Essential', minLevel: 'Beginner' }] }] };
+  await p.click('button:has-text("Data")'); await p.fill('#import-text', JSON.stringify(data));
+  await p.locator('.dialog >> button', { hasText: /^Import$/ }).click(); await p.click('button:has-text("Yes, import")');
+  eq((await cards(p)).map(x => [x.title, x.pct]), [['C Role', '100%'], ['A Role', '33%'], ['B Role', '33%']]);
+  eq(await p.locator('.badge-oman').count(), 2);
+  eq((await store(p)).listings.map(l => l.omanisation), [true, false, true], 'missing value must become false');
+  await tab(p, 'top3'); const t1 = await topCards(p);
+  await tab(p, 'matches'); await p.check('#f-oman');
+  await tab(p, 'top3'); eq(await topCards(p), t1, 'Top 3 changed by filter');
+});
+test('Omanisation: AR', 'AR labels: checkbox, badge, tooltip, filter, toast; layout fits at 390px', async p => {
+  await p.click('button[aria-label="Language"]');
+  await addOmanListing(p, 'دور تعمين', true, 'ar');
+  const badge = p.locator('.job:has-text("دور تعمين") .badge-oman');
+  eq((await badge.textContent()).trim(), 'التعمين');
+  ok((await badge.getAttribute('title')).includes('لا تغيّر نسبة المطابقة'), 'AR tooltip');
+  ok((await p.textContent('.filters')).includes('وظائف التعمين فقط'));
+  await p.check('#f-oman'); eq(await titles(p), ['دور تعمين']);
+  await tab(p, 'employer'); ok((await p.textContent('main')).includes('وظيفة ذات أولوية للتعمين'));
+  await p.setViewportSize({ width: 390, height: 800 });
+  for (const k of ['matches', 'employer', 'top3']) { await tab(p, k); eq(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, k + ' overflow'); }
+});
+
 // ---------- Phase 8 ----------
 // Independent reference used by the judge simulation (integer remainder rounding, separate from the app)
 function refPct(listing, student) {
@@ -582,7 +660,7 @@ test('Screenshots', 'screenshots of every tab, EN/AR, 1280 and 390 wide', async 
   for (const w of [1280, 390]) {
     await p.setViewportSize({ width: w, height: 900 });
     for (const lang of ['en', 'ar']) {
-      await p.evaluate(l => { const s = JSON.parse(localStorage.getItem('skillbridge.v1')); s.lang = l; localStorage.setItem('skillbridge.v1', JSON.stringify(s)); }, lang);
+      await p.evaluate(l => { const s = JSON.parse(localStorage.getItem('skillbridge.v1')); s.lang = l; s.listings.forEach(x => { x.omanisation = x.id === 'l1' || x.id === 'l5'; }); localStorage.setItem('skillbridge.v1', JSON.stringify(s)); }, lang);
       await p.reload();
       for (const k of ['matches', 'profile', 'whatif', 'top3', 'employer']) {
         await tab(p, k);

@@ -110,6 +110,7 @@ if (typeof require !== 'undefined' && !SB.scoring) SB.scoring = require('./scori
     var v = SB.scoring.validateListing(input);
     if (!v.ok) return v;
     var l = { id: newId(), title: clean(input.title), sector: clean(input.sector), location: clean(input.location), type: input.type,
+      omanisation: input.omanisation === true,
       skills: input.skills.map(function (s) { return { name: clean(s.name), need: s.need, minLevel: s.minLevel }; }) };
     state.listings.push(l);
     return { ok: true, errors: [], listing: l };
@@ -134,7 +135,7 @@ if (typeof require !== 'undefined' && !SB.scoring) SB.scoring = require('./scori
       return st;
     });
     var listings = obj.listings.map(function (l) {
-      var out = { id: uid(l.id), title: clean(l.title), sector: clean(l.sector), location: clean(l.location), type: l.type,
+      var out = { id: uid(l.id), title: clean(l.title), sector: clean(l.sector), location: clean(l.location), type: l.type, omanisation: l.omanisation === true,
         skills: l.skills.map(function (k) { return { name: clean(k.name), need: k.need, minLevel: k.minLevel }; }) };
       if (l.ar && typeof l.ar.title === 'string') out.ar = { title: l.ar.title };
       return out;

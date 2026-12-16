@@ -48,19 +48,19 @@ SB.data = {
     { id: 's3', name: 'Maryam Al Hinai', major: 'Business and Finance', skills: [sk('Accounting', I), sk('Excel', A), sk('English', A), sk('Communication', A), sk('Customer Service', I), sk('Data Analysis', B)] }
   ],
   seedListings: [
-    { id: 'l1', title: 'Junior Data Analyst', sector: 'Energy', location: 'Muscat', type: 'Job', ar: { title: 'محلل بيانات مبتدئ' },
+    { id: 'l1', title: 'Junior Data Analyst', sector: 'Energy', location: 'Muscat', type: 'Job', omanisation: false, ar: { title: 'محلل بيانات مبتدئ' },
       skills: [rq('Excel', 'E', I), rq('SQL', 'E', I), rq('Data Analysis', 'E', B), rq('Power BI', 'D', B), rq('English', 'D', I)] },
-    { id: 'l2', title: 'Software Developer Intern', sector: 'Technology', location: 'Muscat', type: 'Internship', ar: { title: 'متدرب مطور برمجيات' },
+    { id: 'l2', title: 'Software Developer Intern', sector: 'Technology', location: 'Muscat', type: 'Internship', omanisation: false, ar: { title: 'متدرب مطور برمجيات' },
       skills: [rq('JavaScript', 'E', I), rq('Python', 'E', B), rq('Problem Solving', 'E', I), rq('SQL', 'D', B), rq('Teamwork', 'D', I)] },
-    { id: 'l3', title: 'Logistics Coordinator', sector: 'Logistics', location: 'Sohar', type: 'Job', ar: { title: 'منسق لوجستي' },
+    { id: 'l3', title: 'Logistics Coordinator', sector: 'Logistics', location: 'Sohar', type: 'Job', omanisation: false, ar: { title: 'منسق لوجستي' },
       skills: [rq('Supply Chain', 'E', I), rq('Excel', 'E', B), rq('Communication', 'E', I), rq('English', 'D', I), rq('Safety (HSE)', 'D', B)] },
-    { id: 'l4', title: 'Customer Experience Intern', sector: 'Retail', location: 'Muscat', type: 'Internship', ar: { title: 'متدرب تجربة العملاء' },
+    { id: 'l4', title: 'Customer Experience Intern', sector: 'Retail', location: 'Muscat', type: 'Internship', omanisation: false, ar: { title: 'متدرب تجربة العملاء' },
       skills: [rq('Customer Service', 'E', I), rq('Communication', 'E', A), rq('Arabic Writing', 'D', I), rq('English', 'D', B)] },
-    { id: 'l5', title: 'Junior Accountant', sector: 'Finance', location: 'Muscat', type: 'Job', ar: { title: 'محاسب مبتدئ' },
+    { id: 'l5', title: 'Junior Accountant', sector: 'Finance', location: 'Muscat', type: 'Job', omanisation: false, ar: { title: 'محاسب مبتدئ' },
       skills: [rq('Accounting', 'E', I), rq('Excel', 'E', I), rq('English', 'D', B), rq('Data Analysis', 'D', B)] },
-    { id: 'l6', title: 'Guest Services Trainee', sector: 'Tourism', location: 'Salalah', type: 'Internship', ar: { title: 'متدرب خدمات الضيوف' },
+    { id: 'l6', title: 'Guest Services Trainee', sector: 'Tourism', location: 'Salalah', type: 'Internship', omanisation: false, ar: { title: 'متدرب خدمات الضيوف' },
       skills: [rq('Hospitality', 'E', B), rq('English', 'E', I), rq('Customer Service', 'E', B), rq('Communication', 'D', I), rq('Teamwork', 'D', B)] },
-    { id: 'l7', title: 'Network Support Technician', sector: 'Telecom', location: 'Duqm', type: 'Job', ar: { title: 'فني دعم الشبكات' },
+    { id: 'l7', title: 'Network Support Technician', sector: 'Telecom', location: 'Duqm', type: 'Job', omanisation: false, ar: { title: 'فني دعم الشبكات' },
       skills: [rq('Networking', 'E', I), rq('Problem Solving', 'E', I), rq('Cybersecurity', 'D', B), rq('Safety (HSE)', 'D', B), rq('English', 'D', B)] }
   ]
 };

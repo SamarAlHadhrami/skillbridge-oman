@@ -44,9 +44,6 @@ Vision 2040 line for the demo: "SkillBridge Oman links education to labour-marke
 ## 6. Skill input
 Text box with a suggestions list. Custom skills are allowed, because judges bring their own data.
 
-## 7. Origin note (ideas only, NO code reused)
-Ideas taken from the team's Muwafaq FYP: evidence-first scoring (the math drawer), a course catalogue with free/paid tag, one EN/AR dictionary with a layout flip, realistic Oman job content. All code is written fresh during the build.
-
 ## 8. Out of scope
 Login, backend, AI/LLM, embeddings, real job feeds, apply button, edit/delete listing, delete student.
 

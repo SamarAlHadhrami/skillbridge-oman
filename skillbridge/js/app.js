@@ -3,12 +3,12 @@
   var t = SB.i18n.t, el = SB.ui.el;
   var TABS = ['matches', 'profile', 'whatif', 'top3', 'employer'];
   var state = SB.store.load();
-  var ui = { changes: [], tab: 'matches', filters: { q: '', sector: '', type: '' }, fields: {}, errors: {}, math: {}, highlightId: null,
+  var ui = { changes: [], tab: 'matches', filters: { q: '', sector: '', type: '', omanisation: false }, fields: {}, errors: {}, math: {}, highlightId: null,
     employer: freshEmployer() };
 
   // Empty employer form draft
   function freshEmployer() {
-    return { title: '', sector: '', location: '', type: '', skills: [{ name: '', need: 'Essential', minLevel: 'Beginner' }], errors: [] };
+    return { title: '', sector: '', location: '', type: '', omanisation: false, skills: [{ name: '', need: 'Essential', minLevel: 'Beginner' }], errors: [] };
   }
 
   // The active student object
@@ -65,7 +65,7 @@
       var ranked = SB.scoring.rankListings(state.listings, activeStudent());
       var mine = ranked.filter(function (x) { return x.listing.id === r.listing.id; })[0];
       ui.employer = freshEmployer();
-      ui.filters = { q: '', sector: '', type: '' };
+      ui.filters = { q: '', sector: '', type: '', omanisation: false };
       ui.tab = 'matches'; ui.highlightId = r.listing.id;
       setTimeout(function () { ui.highlightId = null; render(); }, 3000);
       render();
@@ -103,7 +103,7 @@
         errBox.appendChild(el('strong', null, t('data.importErrors'))); errBox.appendChild(SB.ui.errorList(probe.errors)); return;
       }
       SB.ui.confirmDialog(t('confirm.import'), t('confirm.importYes'), t('confirm.no'), function () {
-        SB.store.importData(state, text); ui.employer = freshEmployer(); ui.math = {}; resetStudentUi(); ui.filters = { q: '', sector: '', type: '' };
+        SB.store.importData(state, text); ui.employer = freshEmployer(); ui.math = {}; resetStudentUi(); ui.filters = { q: '', sector: '', type: '', omanisation: false };
         d.close(); commit(); SB.ui.toast(t('toast.imported'));
       });
     }
@@ -114,7 +114,7 @@
       el('div', { class: 'dialog-actions' }, [
         el('button', { class: 'btn btn-danger', type: 'button', onclick: function () {
           SB.ui.confirmDialog(t('confirm.reset'), t('confirm.yes'), t('confirm.no'), function () {
-            state = SB.store.reset(state); ui.employer = freshEmployer(); ui.math = {}; resetStudentUi(); ui.filters = { q: '', sector: '', type: '' };
+            state = SB.store.reset(state); ui.employer = freshEmployer(); ui.math = {}; resetStudentUi(); ui.filters = { q: '', sector: '', type: '', omanisation: false };
             d.close(); render(); SB.ui.toast(t('toast.reset'));
           });
         } }, t('data.reset')),

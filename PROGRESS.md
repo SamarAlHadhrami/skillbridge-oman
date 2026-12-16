@@ -1,6 +1,6 @@
 # PROGRESS
 
-**Current phase:** ALL PHASES (1-8) DONE. Next step: none.
+**Current phase:** ALL PHASES (1-9) DONE. Next step: none.
 
 ## Done
 - Phase 1: skeleton, data.js (seed, catalogue, courses, labels), scoring.js (integer half-point math), scoring tests.
@@ -10,12 +10,13 @@
 - Phase 5: keyword/sector/type filters (Matches only), full EN/AR dictionaries, RTL, Arabic-label search.
 - Phase 6: What-If Lab (draft changes, before/after %, rank arrows, Save/Clear) and 70% counter.
 - Phase 7: JSON export/import (validated, confirm), Vision 2040 badge.
+- Phase 9: course suggestions (`js/courses.js`, 43 courses with real links, free first, up to 2 per Top 3 skill, old suggestion or fallback text kept) and the Omanisation tag (listing field `omanisation`, employer checkbox, badge with tooltip, "Omanisation roles only" filter, JSON import/export, missing = false). The tag never changes a percentage, order or Top 3 (tests prove it).
 - Phase 8: independent reference test, judge simulation, edge cases, click-everything crawler, screenshots reviewed (EN/AR, 1280/390), bidi fixes for numbers in Arabic, README, notes.
 
 ## Test results (all green)
-- `node tests/scoring.test.js` 26 PASS, `store.test.js` 19 PASS, `i18n.test.js` 4 PASS.
-- `node tests/reference.test.js`: 12000 scores + 2000 sort orders + 2000 Top 3 vs a separate exact implementation, 0 mismatches (412 exact .5 cases).
-- `cd tests/e2e && npm install && npx playwright install chromium && node app.spec.js`: 41 PASS, zero console/page errors.
+- `node tests/scoring.test.js` 30 PASS, `store.test.js` 20 PASS, `i18n.test.js` 4 PASS, `courses.test.js` 5 PASS.
+- `node tests/reference.test.js`: 12000 scores + 2000 sort orders + 2000 Top 3 vs a separate exact implementation, 0 mismatches.
+- `cd tests/e2e && node app.spec.js`: 46 PASS, zero console/page errors. Screenshots (EN/AR, 1280/390) reviewed.
 
 ## Requirement table (item -> e2e test -> result)
 | Item | Test | Result |
@@ -52,6 +53,11 @@
 | N2: Import valid | valid import (judge data) with confirm replaces data; scores match reference | PASS |
 | N3: Vision 2040 badge | badge on Energy, Logistics, Tourism listings only | PASS |
 | Keyboard: dialogs | Esc closes, Tab stays inside, focus returns to opener | PASS |
+| Courses | Top 3 shows up to 2 real course links (free first, new tab, noopener); old suggestion / fallback kept | PASS |
+| Omanisation: seed | no seed listing carries the Omanisation badge; filter shows empty state | PASS |
+| Omanisation: employer, badge, filter, persistence (EN) | checkbox sets the tag; badge with tooltip; filter; survives reload; export has the field | PASS |
+| Omanisation: tag never changes % or order | identical listings with and without the tag score the same and sort only by the normal rule | PASS |
+| Omanisation: AR | AR labels: checkbox, badge, tooltip, filter, toast; layout fits at 390px | PASS |
 | Judge simulation | new student with 3 custom skills + new listing with messy custom skills: UI % and Top 3 match the reference | PASS |
 | Reference via UI | all 3 seed students: every displayed % equals the independent reference | PASS |
 | Challenge: scoring rules | Essential=2, Desirable=1; full/half/zero through the UI (PRD example A, B-like, C) | PASS |
@@ -69,6 +75,8 @@
 None. See BLOCKERS.md.
 
 ## Notes / decisions (simplest reading of the docs)
+- Omanisation tag: none of the 7 seed titles exactly matches a reserved-profession name in the source list (exact match only), so no seed listing is tagged. Employers tick the box; imports carry the field.
+- Courses: 15 of the 43 courses match a catalogue skill (Python, SQL, Excel, JavaScript, Communication, Customer Service, English, Accounting, Networking, Teamwork, Problem Solving); the rest match custom skills such as Welding or Payroll. Skills are matched with skillKey; Arabic Writing, Safety (HSE) and Data Analysis have no exact tag, so they keep the old suggestion or fallback text.
 - Seed is saved to localStorage on first load.
 - Card rank (#n) is the rank among ALL listings; filters only hide cards. The 70% counter counts the filtered list.
 - What-If "None" level removes the skill in the copy only.

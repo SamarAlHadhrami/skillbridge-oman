@@ -154,5 +154,38 @@ test('matchesFilter finds Arabic labels via arOf (skill, sector, location, type)
   eq(I.getLang(), 'en', 'arLabel must not change the language');
 });
 
+test('Omanisation tag changes no score, order, Top 3 or What-If', function () {
+  ['s1', 's2', 's3'].forEach(function (id) {
+    var tagged = JSON.parse(JSON.stringify(L));
+    tagged.forEach(function (l, i) { l.omanisation = i % 2 === 0; });
+    var allTrue = JSON.parse(JSON.stringify(L)); allTrue.forEach(function (l) { l.omanisation = true; });
+    [tagged, allTrue].forEach(function (ls) {
+      eq(S.rankListings(ls, ST[id]).map(function (r) { return [r.listing.id, r.score.pct, r.score.earnedHp, r.rank]; }),
+        S.rankListings(L, ST[id]).map(function (r) { return [r.listing.id, r.score.pct, r.score.earnedHp, r.rank]; }));
+      eq(S.topSkills(ls, ST[id], 3), S.topSkills(L, ST[id], 3));
+      var d = S.applyDraft(ST[id].skills, 'Communication', 'Advanced');
+      eq(S.whatIf(ls, ST[id], d).moves, S.whatIf(L, ST[id], d).moves);
+    });
+  });
+});
+test('seed listings are not tagged (no title exactly matches a reserved profession)', function () {
+  eq(L.every(function (l) { return l.omanisation === false; }), true);
+});
+test('Omanisation filter works and combines with others', function () {
+  var ls = JSON.parse(JSON.stringify(L)); ls[0].omanisation = true; ls[2].omanisation = true;
+  var ids = function (f) { return ls.filter(function (l) { return S.matchesFilter(l, f); }).map(function (l) { return l.id; }); };
+  eq(ids({ omanisation: true }), ['l1', 'l3']);
+  eq(ids({ omanisation: false }).length, 7);
+  eq(ids({ omanisation: true, sector: 'Logistics' }), ['l3']);
+  eq(ids({ omanisation: true, q: 'power bi' }), ['l1']);
+  eq(ids({ omanisation: true, type: 'Internship' }), []);
+  eq(S.matchesFilter(L[0], { omanisation: true }), false, 'missing field counts as false');
+});
+test('validateImport: omanisation must be boolean when present, may be missing', function () {
+  var base = function (v) { var l = JSON.parse(JSON.stringify(L[0])); if (v === 'missing') delete l.omanisation; else l.omanisation = v; return { students: D.seedStudents, listings: [l] }; };
+  eq(S.validateImport(base('missing')).ok, true); eq(S.validateImport(base(true)).ok, true); eq(S.validateImport(base(false)).ok, true);
+  eq(S.validateImport(base('yes')).errors[0], { code: 'enum_invalid', row: undefined, item: 'listings[0]' });
+});
+
 console.log(fails ? fails + ' FAILED' : 'ALL PASSED');
 process.exit(fails ? 1 : 0);

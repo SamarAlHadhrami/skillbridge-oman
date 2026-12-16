@@ -183,7 +183,8 @@ var SB = (typeof window !== 'undefined') ? (window.SB = window.SB || {}) : {};
           el('h3', { class: 'job-title' }, SB.i18n.listingTitle(l)),
           el('p', { class: 'muted' }, L('sectors', l.sector) + ' - ' + L('locations', l.location)),
           el('div', { class: 'badges' }, [el('span', { class: 'badge' }, T('type.' + l.type)),
-            SB.data.visionSectors.indexOf(l.sector) >= 0 ? el('span', { class: 'badge badge-vision' }, T('badge.vision')) : null])
+            SB.data.visionSectors.indexOf(l.sector) >= 0 ? el('span', { class: 'badge badge-vision' }, T('badge.vision')) : null,
+            l.omanisation === true ? el('span', { class: 'badge badge-oman', tabindex: '0', title: T('omanisation.tip'), 'aria-label': T('omanisation.badge') + ': ' + T('omanisation.tip') }, T('omanisation.badge')) : null])
         ]),
         el('div', { class: 'pct', 'aria-label': s.pct + '%' }, s.pct + '%')
       ]),
@@ -224,6 +225,7 @@ var SB = (typeof window !== 'undefined') ? (window.SB = window.SB || {}) : {};
         field(T('filter.search'), box, 'grow'),
         field(T('filter.sector'), select(sectorOpts, f.sector, function (e) { f.sector = e.target.value; fill(); }, T('filter.sector'))),
         field(T('filter.type'), select(typeOpts, f.type, function (e) { f.type = e.target.value; fill(); }, T('filter.type'))),
+        el('label', { class: 'check' }, [el('input', { type: 'checkbox', id: 'f-oman', checked: f.omanisation ? true : null, onchange: function (e) { f.omanisation = e.target.checked; fill(); } }), T('filter.omanisation')]),
         el('button', { class: 'btn btn-outline', type: 'button', onclick: function () { ctx.ui.filters = { q: '', sector: '', type: '' }; ctx.act.render(); } }, T('filter.clear'))
       ]),
       summary, results
@@ -300,6 +302,7 @@ var SB = (typeof window !== 'undefined') ? (window.SB = window.SB || {}) : {};
         field(T('employer.type'), select([{ value: '', text: T('employer.choose') }, { value: 'Job', text: T('type.Job') }, { value: 'Internship', text: T('type.Internship') }],
           d.type, function (e) { d.type = e.target.value; }, T('employer.type'), bad('type_required').trim()))
       ]),
+      el('label', { class: 'check' }, [el('input', { type: 'checkbox', id: 'emp-oman', checked: d.omanisation ? true : null, onchange: function (e) { d.omanisation = e.target.checked; } }), T('omanisation.field')]),
       el('h3', null, T('employer.skills')),
       el('div', { class: 'stack-sm' }, rows),
       el('div', null, el('button', { class: 'btn btn-outline', type: 'button', onclick: function () { d.skills.push({ name: '', need: 'Desirable', minLevel: 'Beginner' }); act.render(); } }, T('employer.addRow'))),
@@ -318,12 +321,17 @@ var SB = (typeof window !== 'undefined') ? (window.SB = window.SB || {}) : {};
       el('h2', { class: 'section-title' }, T('top3.title')),
       el('p', { class: 'muted small' }, T('top3.note')),
       top.length ? el('div', { class: 'grid3' }, top.map(function (s, i) {
-        var c = SB.data.courses[s.key];
+        var found = SB.courses.forSkill(s.name, 2), c = SB.data.courses[s.key];
         return el('article', { class: 'card stack-sm top-card', 'data-skill': s.key }, [
           el('div', { class: 'top-head' }, [el('span', { class: 'top-num' }, String(i + 1)), el('h3', null, L('skill', s.name))]),
           el('div', { class: 'badges' }, [el('span', { class: 'chip chip-below' }, T('top3.gain', { pts: pts(s.gainHp), n: s.listingCount }))]),
           el('p', null, T('top3.learnTo', { level: T('level.' + s.targetLevel) })),
-          el('div', { class: 'course' }, c ? [
+          el('div', { class: 'course' }, found.length ? [el('span', { class: 'muted small' }, T('course.suggested'))].concat(found.map(function (f) {
+            return el('div', { class: 'course-item' }, [
+              el('a', { href: f.link, target: '_blank', rel: 'noopener', class: 'course-link' }, [f.title, el('span', { class: 'sr-only' }, ' ' + T('course.opensNew'))]),
+              el('div', { class: 'muted small' }, T('course.by', { provider: f.provider })),
+              el('span', { class: 'badge' }, T('course.' + f.price))]);
+          })) : c ? [
             el('strong', null, c.course), el('div', { class: 'muted small' }, T('course.by', { provider: c.provider })),
             el('span', { class: 'badge' }, T('course.' + c.cost))
           ] : [el('span', { class: 'muted' }, T('course.fallback', { skill: L('skill', s.name) }))])

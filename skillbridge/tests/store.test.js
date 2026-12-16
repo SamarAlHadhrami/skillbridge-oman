@@ -115,5 +115,19 @@ test('import generates missing ids, dedupes ids and skills', function () {
   eq(typeof s.listings[0].id, 'string');
 });
 
+test('omanisation field: addListing, export, import (missing = false)', function () {
+  var state = store.seedState();
+  var mk = function (o) { return { title: 'T' + o, sector: 'S', location: 'L', type: 'Job', omanisation: o, skills: [{ name: 'X', need: 'Essential', minLevel: 'Beginner' }] }; };
+  var a = store.addListing(state, mk(true)), b = store.addListing(state, mk(false)), c = store.addListing(state, Object.assign(mk(true), { omanisation: undefined }));
+  eq([a.listing.omanisation, b.listing.omanisation, c.listing.omanisation], [true, false, false]);
+  var out = JSON.parse(store.exportData(state));
+  eq(out.listings.map(function (l) { return l.omanisation; }), [false, false, false, false, false, false, false, true, false, false]);
+  var other = store.seedState(); eq(store.importData(other, JSON.stringify(out)).ok, true);
+  eq(other.listings.map(function (l) { return l.omanisation; }), out.listings.map(function (l) { return l.omanisation; }));
+  var noField = { students: out.students, listings: [{ title: 'Old', sector: 'S', location: 'L', type: 'Job', skills: [{ name: 'X', need: 'Essential', minLevel: 'Beginner' }] }] };
+  var third = store.seedState(); store.importData(third, noField); eq(third.listings[0].omanisation, false);
+  eq(store.importData(store.seedState(), { students: out.students, listings: [Object.assign({}, noField.listings[0], { omanisation: 'yes' })] }).ok, false);
+});
+
 console.log(fails ? fails + ' FAILED' : 'ALL PASSED');
 process.exit(fails ? 1 : 0);
