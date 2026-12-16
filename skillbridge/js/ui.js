@@ -252,7 +252,7 @@ var SB = (typeof window !== 'undefined') ? (window.SB = window.SB || {}) : {};
     var l = item.listing, s = item.score, open = !!ctx.ui.math[l.id];
     var pctNode = el('div', { class: 'pct', 'aria-label': s.pct + '%' }, s.pct + '%'), fillNode = el('div', { class: 'bar-fill', style: 'width:' + s.pct + '%' });
     animateCard(pctNode, fillNode, l.id, s.pct);
-    return el('article', { class: 'card job' + (ctx.ui.highlightId === l.id ? ' highlight' : ''), 'data-id': l.id }, [
+    return el('article', { class: 'card job' + (ctx.ui.highlightId === l.id ? ' highlight' : ''), 'data-id': l.id, 'data-level': s.pct >= 70 ? 'high' : s.pct >= 40 ? 'mid' : 'low' }, [
       el('div', { class: 'job-top' }, [
         el('span', { class: 'rank', title: T('matches.rank', { n: item.rank }) }, '#' + item.rank),
         el('div', { class: 'job-main' }, [
