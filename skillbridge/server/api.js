@@ -270,11 +270,22 @@ function createApi(db, opts) {
       return { status: 201, body: { application: { jobId: String(job.id), status: 'applied' } } };
     },
 
-    // GET /api/applications  (the signed-in student's own applications)
+    // GET /api/applications  (the signed-in student's own applications, with a short job summary)
     async myApplications(req) {
       const u = needRole(currentUser(req), 'student');
-      const rows = db.prepare('SELECT job_id, status FROM applications WHERE student_id = ?').all(u.studentId);
-      return { body: { applications: rows.map(a => ({ jobId: String(a.job_id), status: a.status })) } };
+      const rows = db.prepare('SELECT a.id, a.job_id, a.status, a.created_at, l.title, l.title_ar, l.sector, l.location, l.type, l.status AS job_status, e.company_name FROM applications a JOIN listings l ON l.id = a.job_id LEFT JOIN employers e ON e.id = l.employer_id WHERE a.student_id = ? ORDER BY a.id DESC').all(u.studentId);
+      return { body: { applications: rows.map(a => ({ id: String(a.id), jobId: String(a.job_id), status: a.status, createdAt: a.created_at,
+        job: { title: a.title, ar: a.title_ar ? { title: a.title_ar } : undefined, sector: a.sector, location: a.location, type: a.type, company: a.company_name || null, status: a.job_status } })) } };
+    },
+
+    // POST /api/applications/:id/withdraw  (own application, still applied or shortlisted, job still open)
+    async withdraw(req, body, p) {
+      const u = needRole(currentUser(req), 'student');
+      const a = db.prepare('SELECT a.id, a.status, l.status AS job_status FROM applications a JOIN listings l ON l.id = a.job_id WHERE a.id = ? AND a.student_id = ?').get(Number(p.id), u.studentId);
+      if (!a) throw new ApiError(404, 'not_found');
+      if (a.job_status !== 'open' || (a.status !== 'applied' && a.status !== 'shortlisted')) throw new ApiError(409, 'bad_status');
+      db.prepare('DELETE FROM applications WHERE id = ?').run(a.id);
+      return { body: { ok: true } };
     },
 
     // GET /api/employer/jobs  (own jobs, open and closed, with applicant counts and the accepted student)
@@ -352,7 +363,7 @@ function createApi(db, opts) {
     ['POST', /^\/api\/register$/, 'register'], ['POST', /^\/api\/login$/, 'login'], ['POST', /^\/api\/logout$/, 'logout'],
     ['GET', /^\/api\/me$/, 'me'], ['GET', /^\/api\/students$/, 'students'], ['GET', /^\/api\/students\/(\d+)$/, 'student', ['id']],
     ['PUT', /^\/api\/students\/(\d+)$/, 'updateStudent', ['id']], ['GET', /^\/api\/listings$/, 'listings'], ['POST', /^\/api\/listings$/, 'createListing'],
-    ['POST', /^\/api\/listings\/(\d+)\/apply$/, 'apply', ['id']], ['GET', /^\/api\/applications$/, 'myApplications'],
+    ['POST', /^\/api\/listings\/(\d+)\/apply$/, 'apply', ['id']], ['GET', /^\/api\/applications$/, 'myApplications'], ['POST', /^\/api\/applications\/(\d+)\/withdraw$/, 'withdraw', ['id']],
     ['GET', /^\/api\/employer\/jobs$/, 'employerJobs'], ['GET', /^\/api\/employer\/jobs\/(\d+)\/applicants$/, 'employerApplicants', ['id']], ['GET', /^\/api\/employer\/shortlisted$/, 'employerShortlisted'],
     ['POST', /^\/api\/employer\/applications\/(\d+)\/shortlist$/, 'shortlist', ['id']], ['POST', /^\/api\/employer\/applications\/(\d+)\/accept$/, 'accept', ['id']],
     ['POST', /^\/api\/import$/, 'importData'], ['POST', /^\/api\/cv\/extract$/, 'cvExtract'], ['POST', /^\/api\/reset$/, 'reset']

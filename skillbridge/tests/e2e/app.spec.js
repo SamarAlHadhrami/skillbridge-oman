@@ -697,6 +697,31 @@ test('Employer flow', 'post a job on its own screen -> students apply once -> em
   await goTab(p, 'top3', '.top-card'); ok(!(await p.textContent('main')).includes('Flow Job'));
 });
 
+// ---------- my applications ----------
+test('My applications', 'student sees own applications with simple statuses, can withdraw (with confirmation), can apply again; read-only for other students; AR; 5 tabs fit at 390px', async (p, env) => {
+  await demoStudent(p); await p.click('#tab-applications'); await p.waitForSelector('.app-row');
+  const rows = () => p.$$eval('.app-row', r => r.map(x => x.querySelector('.job-title').textContent + ':' + x.dataset.status));
+  eq((await rows()).sort(), ['Junior Data Analyst:applied', 'Software Developer Intern:applied']);
+  ok(await p.locator('.app-row .withdraw-btn').count() === 2);
+  await p.click('#tab-matches'); await p.waitForSelector('.job'); await p.locator('.job', { hasText: 'Junior Accountant' }).locator('.apply-btn').click(); await p.locator('.job', { hasText: 'Junior Accountant' }).locator('.app-status').waitFor();
+  await p.click('#tab-applications'); await p.waitForSelector('.app-row'); eq((await rows()).length, 3); ok((await p.textContent('.app-row[data-app]')).length > 0);
+  // withdraw with confirmation
+  await p.locator('.app-row', { hasText: 'Junior Accountant' }).locator('.withdraw-btn').click(); ok((await p.textContent('.dialog')).includes('Withdraw your application for Junior Accountant'));
+  await p.locator('.dialog button', { hasText: 'Keep it' }).click(); eq((await rows()).length, 3, 'keeping it changes nothing');
+  await p.locator('.app-row', { hasText: 'Junior Accountant' }).locator('.withdraw-btn').click(); await p.locator('.dialog button', { hasText: /^Withdraw$/ }).click();
+  await p.waitForFunction(() => document.querySelectorAll('.app-row').length === 2); ok((await toasts(p)).some(t => t.includes('Application withdrawn')));
+  eq((await api(p, '/api/applications')).applications.length, 2, 'gone on the server too');
+  await p.click('#tab-matches'); await p.waitForSelector('.job'); eq(await p.locator('.job', { hasText: 'Junior Accountant' }).locator('.apply-btn').count(), 1, 'Apply is back');
+  // read-only for other students
+  await p.click('#tab-applications'); await switchTo(p, 'Khalid Al Harthi'); ok((await p.textContent('main')).includes('view-only') || (await p.locator('.app-row').count()) === 0, 'other students are not shown'); await switchTo(p, 'Aisha Al Balushi');
+  // Arabic and phone
+  await toggleLang(p); ok((await p.textContent('#tab-applications')).includes('طلباتي')); ok((await p.textContent('main')).includes('طلباتي')); await toggleLang(p);
+  const q = await env.newPage({ viewport: { width: 390, height: 800 } }); await q.goto(q.base + '/#/login'); await q.click('#demo-student'); await q.waitForSelector('.job');
+  const boxes = await q.$$eval('.tab', t => t.map(x => { const r = x.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.right)]; }));
+  eq(boxes.length, 5); ok(boxes.every(b => b[0] >= 0 && b[1] <= 390), JSON.stringify(boxes));
+  await q.click('#tab-applications'); await q.waitForSelector('.app-row'); eq(await q.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'overflow');
+});
+
 run(tests).then(({ results, fail }) => {
   fs.writeFileSync(path.join(__dirname, 'results.json'), JSON.stringify(results, null, 1));
   console.log(fail ? fail + ' FAILED of ' + results.length : 'ALL ' + results.length + ' PASSED');

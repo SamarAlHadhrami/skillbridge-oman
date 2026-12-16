@@ -234,7 +234,7 @@ img, svg { max-inline-size: 100%; }
 @media (max-width: 720px) {
   .header-row { padding-block: var(--s-2); }
   .tabs { position: fixed; inset-block: auto 0; inset-inline: 0; z-index: 30; border-block-end: 0; border-block-start: 1px solid var(--border); background: rgba(255, 255, 255, .96); backdrop-filter: blur(8px); padding-block-end: env(safe-area-inset-bottom); }
-  .tabs-inner { display: grid; grid-template-columns: repeat(4, 1fr); padding-inline: 0; max-inline-size: none; }
+  .tabs-inner { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; padding-inline: 0; max-inline-size: none; }
   .tab { flex-direction: column; gap: 2px; justify-content: center; min-block-size: 60px; padding-inline: 2px; font-size: var(--fs-xs); border-radius: 0; text-align: center; }
   .tab-ind { inset-block-start: 0; inset-block-end: auto; border-radius: 0 0 3px 3px; }
   .main.has-tabs { padding-block-end: 84px; }
@@ -445,3 +445,9 @@ a { color: var(--brand); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
 }
+
+/* My applications */
+.app-list { display: grid; gap: var(--s-3); }
+.app-row { display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); flex-wrap: wrap; }
+.app-row-side { display: flex; align-items: center; gap: var(--s-3); flex-wrap: wrap; }
+.tab span { text-align: center; }

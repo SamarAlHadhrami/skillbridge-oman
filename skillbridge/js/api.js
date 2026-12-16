@@ -30,6 +30,7 @@ var SB = (typeof window !== 'undefined') ? (window.SB = window.SB || {}) : {};
     createListing: function (b) { return call('POST', '/api/listings', b); },
     cvExtract: function (b) { return call('POST', '/api/cv/extract', b); },
     applyTo: function (id) { return call('POST', '/api/listings/' + encodeURIComponent(id) + '/apply', {}); },
+    withdraw: function (id) { return call('POST', '/api/applications/' + encodeURIComponent(id) + '/withdraw', {}); },
     myApplications: function () { return call('GET', '/api/applications'); },
     employerJobs: function () { return call('GET', '/api/employer/jobs'); },
     employerApplicants: function (id) { return call('GET', '/api/employer/jobs/' + encodeURIComponent(id) + '/applicants'); },
