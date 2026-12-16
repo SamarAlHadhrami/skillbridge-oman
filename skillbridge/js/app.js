@@ -3,16 +3,72 @@
   var t = SB.i18n.t, el = SB.ui.el;
   var TABS = ['matches', 'profile', 'whatif', 'top3', 'employer'];
   var state = SB.store.load();
-  var tab = 'matches';
+  var ui = { tab: 'matches', fields: {}, errors: {}, math: {}, highlightId: null,
+    employer: freshEmployer() };
 
-  // Save state after a change; the banner shows if storage is blocked
+  // Empty employer form draft
+  function freshEmployer() {
+    return { title: '', sector: '', location: '', type: '', skills: [{ name: '', need: 'Essential', minLevel: 'Beginner' }], errors: [] };
+  }
+
+  // The active student object
+  function activeStudent() {
+    return state.students.filter(function (s) { return s.id === state.activeStudentId; })[0];
+  }
+
+  // Save state after a change (banner shows if storage is blocked)
   function persist() { SB.store.save(state); }
 
+  // Save then redraw
+  function commit() { persist(); render(); }
+
+  // Actions used by the views
+  var act = {
+    render: render,
+    saveStudent: function (name, major) {
+      var r = SB.store.updateStudent(activeStudent(), name, major);
+      ui.errors.edit = r.ok ? null : r.errors;
+      if (r.ok) { commit(); SB.ui.toast(t('toast.saved')); } else render();
+    },
+    addSkill: function (name, level) {
+      var r = SB.store.upsertSkill(activeStudent(), name, level);
+      ui.errors.skill = r.ok ? null : r.errors;
+      if (r.ok) { ui.fields['pf.skill'] = ''; commit(); SB.ui.toast(r.action === 'updated' ? t('toast.updated') : t('toast.added')); } else render();
+    },
+    setSkillLevel: function (name, level) {
+      SB.store.upsertSkill(activeStudent(), name, level); commit(); SB.ui.toast(t('toast.updated'));
+    },
+    removeSkill: function (name) { SB.store.removeSkill(activeStudent(), name); commit(); SB.ui.toast(t('toast.removed')); },
+    addStudent: function (name, major) {
+      var r = SB.store.addStudent(state, name, major);
+      ui.errors.student = r.ok ? null : r.errors;
+      if (r.ok) { ui.fields['ns.name'] = ''; ui.fields['ns.major'] = ''; resetStudentUi(); commit(); SB.ui.toast(t('toast.studentAdded')); } else render();
+    },
+    submitListing: function () {
+      var r = SB.store.addListing(state, ui.employer);
+      if (!r.ok) { ui.employer.errors = r.errors; render(); return; }
+      persist();
+      var ranked = SB.scoring.rankListings(state.listings, activeStudent());
+      var mine = ranked.filter(function (x) { return x.listing.id === r.listing.id; })[0];
+      ui.employer = freshEmployer();
+      ui.filters = { q: '', sector: '', type: '' };
+      ui.tab = 'matches'; ui.highlightId = r.listing.id;
+      setTimeout(function () { ui.highlightId = null; render(); }, 3000);
+      render();
+      SB.ui.toast(t('employer.added', { pct: mine.score.pct, rank: mine.rank, total: ranked.length }));
+      var card = document.querySelector('[data-id="' + r.listing.id + '"]');
+      if (card && card.scrollIntoView) card.scrollIntoView({ block: 'center' });
+    }
+  };
+
+  // Clear per-student UI state (used when the student changes)
+  function resetStudentUi() { ui.errors = {}; }
+
   // Switch the active student
-  function setStudent(id) { state.activeStudentId = id; persist(); render(); }
+  function setStudent(id) { state.activeStudentId = id; resetStudentUi(); commit(); }
 
   // Switch language and save the choice
-  function setLang(l) { state.lang = SB.i18n.setLang(l); persist(); render(); }
+  function setLang(l) { state.lang = SB.i18n.setLang(l); commit(); }
 
   // Open the Data dialog (Reset with confirm)
   function openData() {
@@ -21,7 +77,7 @@
       el('div', { class: 'dialog-actions' }, [
         el('button', { class: 'btn btn-danger', type: 'button', onclick: function () {
           SB.ui.confirmDialog(t('confirm.reset'), t('confirm.yes'), t('confirm.no'), function () {
-            state = SB.store.reset(state); d.close(); render(); SB.ui.toast(t('toast.reset'));
+            state = SB.store.reset(state); ui.employer = freshEmployer(); ui.math = {}; ui.errors = {}; d.close(); render(); SB.ui.toast(t('toast.reset'));
           });
         } }, t('data.reset')),
         el('button', { class: 'btn btn-outline', type: 'button', onclick: function () { d.close(); } }, t('data.close'))
@@ -47,23 +103,34 @@
   // Tab bar with ARIA roles
   function tabs() {
     return el('nav', { class: 'wrap tabs', role: 'tablist', 'aria-label': t('tabs.label') }, TABS.map(function (k) {
-      return el('button', { class: 'tab', role: 'tab', id: 'tab-' + k, type: 'button', 'aria-selected': String(k === tab),
-        onclick: function () { tab = k; render(); var b = document.getElementById('tab-' + k); if (b) b.focus(); } }, t('tab.' + k));
+      return el('button', { class: 'tab', role: 'tab', id: 'tab-' + k, type: 'button', 'aria-selected': String(k === ui.tab),
+        onclick: function () { ui.tab = k; render(); var b = document.getElementById('tab-' + k); if (b) b.focus(); } }, t('tab.' + k));
     }));
+  }
+
+  // Build the active tab content
+  function panel(ctx) {
+    if (ui.tab === 'matches') return SB.ui.matches(ctx);
+    if (ui.tab === 'profile') return SB.ui.profile(ctx);
+    if (ui.tab === 'employer') return SB.ui.employer(ctx);
+    return el('p', { class: 'muted' }, t('tab.placeholder'));
   }
 
   // Rebuild the whole page from state
   function render() {
     SB.i18n.setLang(state.lang);
+    var ctx = { state: state, student: activeStudent(), ui: ui, act: act };
     var root = document.getElementById('root');
+    var keepScroll = window.scrollY;
     while (root.firstChild) root.removeChild(root.firstChild);
     root.appendChild(header());
     if (SB.store.isBlocked()) root.appendChild(el('div', { class: 'banner', role: 'status' }, t('banner.blocked')));
     root.appendChild(tabs());
-    root.appendChild(el('main', { class: 'wrap', role: 'tabpanel' },
-      tab === 'matches' ? SB.ui.matches(state) : el('p', { class: 'muted' }, t('tab.placeholder'))));
+    root.appendChild(el('main', { class: 'wrap', role: 'tabpanel' }, panel(ctx)));
+    window.scrollTo(0, keepScroll);
   }
 
   document.title = 'SkillBridge Oman';
+  persist();
   render();
 })();

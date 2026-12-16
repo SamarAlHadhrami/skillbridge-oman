@@ -1,5 +1,6 @@
 var SB = (typeof window !== 'undefined') ? (window.SB = window.SB || {}) : {};
 if (typeof require !== 'undefined' && !SB.data) SB.data = require('./data.js');
+if (typeof require !== 'undefined' && !SB.scoring) SB.scoring = require('./scoring.js');
 
 (function () {
   var KEY = 'skillbridge.v1', counter = 0, storage = null, blocked = false;
@@ -67,6 +68,53 @@ if (typeof require !== 'undefined' && !SB.data) SB.data = require('./data.js');
   // True when the last storage access failed
   function isBlocked() { if (getStorage() === null) blocked = true; return blocked; }
 
-  SB.store = { KEY: KEY, setStorage: setStorage, seedState: seedState, load: load, save: save, reset: reset, newId: newId, isBlocked: isBlocked };
+  // Trim and collapse inner spaces of a text value
+  function clean(v) { return String(v == null ? '' : v).trim().replace(/\s+/g, ' '); }
+
+  // Add a skill or update its level (same key = same skill, no duplicates)
+  function upsertSkill(student, name, level) {
+    var v = SB.scoring.validateStudent({ name: 'x', major: 'x', skills: [{ name: name }] });
+    if (!v.ok) return v;
+    if (SB.scoring.LEVELS.indexOf(level) < 0) return { ok: false, errors: [{ code: 'enum_invalid' }] };
+    var key = SB.scoring.skillKey(name), hit = student.skills.filter(function (s) { return SB.scoring.skillKey(s.name) === key; })[0];
+    if (hit) { hit.level = level; return { ok: true, errors: [], action: 'updated' }; }
+    student.skills.push({ name: clean(name), level: level });
+    return { ok: true, errors: [], action: 'added' };
+  }
+
+  // Remove a skill by key
+  function removeSkill(student, name) {
+    var key = SB.scoring.skillKey(name);
+    student.skills = student.skills.filter(function (s) { return SB.scoring.skillKey(s.name) !== key; });
+  }
+
+  // Rename a student / change major (validated; nothing changes on error)
+  function updateStudent(student, name, major) {
+    var v = SB.scoring.validateStudent({ name: name, major: major });
+    if (!v.ok) return v;
+    student.name = clean(name); student.major = clean(major);
+    return v;
+  }
+
+  // Add a new student with no skills and make them active
+  function addStudent(state, name, major) {
+    var v = SB.scoring.validateStudent({ name: name, major: major });
+    if (!v.ok) return v;
+    var st = { id: newId(), name: clean(name), major: clean(major), skills: [] };
+    state.students.push(st); state.activeStudentId = st.id;
+    return { ok: true, errors: [], student: st };
+  }
+
+  // Validate and add a listing; returns {ok, errors, listing}
+  function addListing(state, input) {
+    var v = SB.scoring.validateListing(input);
+    if (!v.ok) return v;
+    var l = { id: newId(), title: clean(input.title), sector: clean(input.sector), location: clean(input.location), type: input.type,
+      skills: input.skills.map(function (s) { return { name: clean(s.name), need: s.need, minLevel: s.minLevel }; }) };
+    state.listings.push(l);
+    return { ok: true, errors: [], listing: l };
+  }
+
+  SB.store = { upsertSkill: upsertSkill, removeSkill: removeSkill, updateStudent: updateStudent, addStudent: addStudent, addListing: addListing, KEY: KEY, setStorage: setStorage, seedState: seedState, load: load, save: save, reset: reset, newId: newId, isBlocked: isBlocked };
 })();
 if (typeof module !== 'undefined' && module.exports) module.exports = SB.store;

@@ -27,6 +27,16 @@ var SB = (typeof window !== 'undefined') ? (window.SB = window.SB || {}) : {};
     return totalHp === 0 ? 0 : Math.floor((200 * earnedHp + totalHp) / (2 * totalHp));
   }
 
+  // True when the exact percent ends in exactly .5 (integer test, no floats)
+  function isHalfPct(earnedHp, totalHp) { return totalHp > 0 && (200 * earnedHp) % (2 * totalHp) === totalHp; }
+
+  // Exact percent as text for the math drawer (up to 2 decimals, trailing zeros removed)
+  function exactPctText(earnedHp, totalHp) {
+    if (totalHp === 0) return '0';
+    var hundredths = Math.round(10000 * earnedHp / totalHp);
+    return String(hundredths / 100);
+  }
+
   // Map of skill key -> highest level rank for a skills array
   function skillMap(skills) {
     var m = new Map();
@@ -195,7 +205,7 @@ var SB = (typeof window !== 'undefined') ? (window.SB = window.SB || {}) : {};
 
   SB.scoring = {
     LEVELS: LEVELS, NEEDS: NEEDS, skillKey: skillKey, levelRank: levelRank, fullHp: fullHp, pctOf: pctOf,
-    skillResult: skillResult, scoreListing: scoreListing, rankListings: rankListings, topSkills: topSkills,
+    skillResult: skillResult, isHalfPct: isHalfPct, exactPctText: exactPctText, scoreListing: scoreListing, rankListings: rankListings, topSkills: topSkills,
     whatIf: whatIf, applyDraft: applyDraft, skillOptions: skillOptions, validateListing: validateListing,
     validateStudent: validateStudent, validateImport: validateImport, matchesFilter: matchesFilter
   };

@@ -136,5 +136,11 @@ test('validateImport codes', function () {
 });
 test('seed data shape', function () { eq([D.seedStudents.length, D.seedListings.length, D.skills.length], [3, 7, 20]); });
 
+test('isHalfPct / exactPctText', function () {
+  eq(S.isHalfPct(6, 16), true); eq(S.isHalfPct(8, 16), false); eq(S.isHalfPct(0, 0), false);
+  eq(S.isHalfPct(46, 80), true);
+  eq(S.exactPctText(6, 16), '37.5'); eq(S.exactPctText(8, 16), '50'); eq(S.exactPctText(6, 14), '42.86');
+});
+
 console.log(fails ? fails + ' FAILED' : 'ALL PASSED');
 process.exit(fails ? 1 : 0);

@@ -1,0 +1,1 @@
+{"name":"skillbridge-e2e","private":true,"version":"1.0.0","scripts":{"test":"node app.spec.js"},"dependencies":{"playwright":"^1.66.0"}}

@@ -54,5 +54,42 @@ test('blocked storage (getItem throws): load gives seed', function () {
 });
 test('newId is unique', function () { eq(store.newId() !== store.newId(), true); });
 
+function codes(r) { return r.errors.map(function (e) { return e.code; }); }
+test('upsertSkill adds, then updates same key (no duplicate)', function () {
+  var st = { skills: [] };
+  eq(store.upsertSkill(st, '  Power   BI ', 'Beginner').action, 'added');
+  eq(store.upsertSkill(st, 'power bi', 'Advanced').action, 'updated');
+  eq(st.skills, [{ name: 'Power BI', level: 'Advanced' }]);
+});
+test('upsertSkill validates name, length and level', function () {
+  var st = { skills: [] };
+  eq(codes(store.upsertSkill(st, '   ', 'Beginner')), ['skill_name_required']);
+  eq(codes(store.upsertSkill(st, new Array(43).join('a'), 'Beginner')), ['text_too_long']);
+  eq(codes(store.upsertSkill(st, 'X', 'Guru')), ['enum_invalid']);
+  eq(st.skills.length, 0);
+});
+test('removeSkill removes by key', function () {
+  var st = { skills: [{ name: 'SQL', level: 'Beginner' }, { name: 'Excel', level: 'Beginner' }] };
+  store.removeSkill(st, ' sql '); eq(st.skills.map(function (s) { return s.name; }), ['Excel']);
+});
+test('addStudent validates, adds with 0 skills, becomes active', function () {
+  var state = store.seedState();
+  eq(codes(store.addStudent(state, '', 'M')), ['name_required']);
+  eq(state.students.length, 3);
+  var r = store.addStudent(state, ' New  Person ', 'Physics');
+  eq([r.ok, state.students.length, state.activeStudentId === r.student.id, r.student.name, r.student.skills], [true, 4, true, 'New Person', []]);
+});
+test('updateStudent validates', function () {
+  var st = { name: 'A', major: 'B', skills: [] };
+  eq(codes(store.updateStudent(st, '', 'M')), ['name_required']); eq(st.name, 'A');
+  store.updateStudent(st, 'C', 'D'); eq([st.name, st.major], ['C', 'D']);
+});
+test('addListing validates and adds scored-ready listing; nothing saved on error', function () {
+  var state = store.seedState();
+  eq(store.addListing(state, { title: '' }).ok, false); eq(state.listings.length, 7);
+  var r = store.addListing(state, { title: ' Data  Clerk ', sector: 'Retail', location: 'Nizwa', type: 'Job', skills: [{ name: ' python ', need: 'Essential', minLevel: 'Beginner' }] });
+  eq([r.ok, state.listings.length, r.listing.title, r.listing.skills[0].name], [true, 8, 'Data Clerk', 'python']);
+});
+
 console.log(fails ? fails + ' FAILED' : 'ALL PASSED');
 process.exit(fails ? 1 : 0);

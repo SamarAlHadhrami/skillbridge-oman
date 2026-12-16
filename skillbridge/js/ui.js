@@ -86,39 +86,206 @@ var SB = (typeof window !== 'undefined') ? (window.SB = window.SB || {}) : {};
   // Points text: half-points -> points (4.5)
   function pts(hp) { return String(hp / 2); }
 
-  // One job card
-  function jobCard(item) {
-    var t = SB.i18n.t, l = item.listing, s = item.score;
-    return el('article', { class: 'card job', 'data-id': l.id }, [
+  // Translation shortcuts
+  function T(k, p) { return SB.i18n.t(k, p); }
+  function L(kind, v) { return SB.i18n.label(kind, v); }
+
+  // Label + control wrapper
+  function field(labelText, control, extra) {
+    return el('label', { class: 'field' + (extra ? ' ' + extra : '') }, [el('span', { class: 'field-label' }, labelText), control]);
+  }
+
+  // Select built from [{value, text}] options
+  function select(options, value, onchange, aria, cls) {
+    return el('select', { class: 'select ' + (cls || ''), 'aria-label': aria, onchange: onchange },
+      options.map(function (o) { return el('option', { value: o.value, selected: o.value === value }, o.text); }));
+  }
+
+  // Options for a levels select
+  function levelOptions() { return SB.scoring.LEVELS.map(function (v) { return { value: v, text: T('level.' + v) }; }); }
+
+  // Text input whose value lives in ctx.ui.fields[id] (survives re-render, no re-render on typing)
+  function bound(ctx, id, attrs) {
+    var f = ctx.ui.fields;
+    return el('input', Object.assign({ class: 'input', type: 'text', value: f[id] || '', maxlength: '80',
+      oninput: function (e) { f[id] = e.target.value; } }, attrs || {}));
+  }
+
+  // List of translated validation errors (role=alert)
+  function errorList(errors) {
+    if (!errors || !errors.length) return null;
+    return el('ul', { class: 'errors', role: 'alert' }, errors.map(function (e) {
+      return el('li', null, T('err.' + e.code, { row: e.row != null ? e.row + 1 : '' }) + (e.item ? ' (' + e.item + ')' : ''));
+    }));
+  }
+
+  // Status chip: icon + text (never colour alone)
+  function statusChip(status) {
+    var icon = { met: '\u2713', below: '\u2191', missing: '\u2715' }[status];
+    return el('span', { class: 'chip chip-' + status }, [el('span', { 'aria-hidden': 'true' }, icon + ' '), T('status.' + status)]);
+  }
+
+  // Datalist of skill suggestions
+  function skillDatalist(ctx) {
+    return el('datalist', { id: 'dl-skills' }, SB.scoring.skillOptions({ listings: ctx.state.listings, students: ctx.state.students }).map(function (n) { return el('option', { value: n }); }));
+  }
+
+  // Show math drawer content for one listing score
+  function mathDrawer(score) {
+    var rows = score.rows.map(function (r) {
+      return el('tr', null, [
+        el('td', null, L('skill', r.name)), el('td', null, T('need.' + r.need)), el('td', null, T('level.' + r.minLevel)),
+        el('td', null, r.studentLevel ? T('level.' + r.studentLevel) : T('math.dash')),
+        el('td', { class: 'num' }, pts(r.earnedHp) + ' / ' + pts(r.fullHp))
+      ]);
+    });
+    var half = SB.scoring.isHalfPct(score.earnedHp, score.totalHp);
+    var line = T('math.total', { earned: pts(score.earnedHp), total: pts(score.totalHp), exact: SB.scoring.exactPctText(score.earnedHp, score.totalHp), pct: score.pct }) + (half ? ' ' + T('math.halfUp') : '');
+    return el('div', { class: 'drawer' }, [
+      el('div', { class: 'table-wrap' }, el('table', { class: 'table' }, [
+        el('thead', null, el('tr', null, ['math.skill', 'math.need', 'math.required', 'math.yours', 'math.points'].map(function (k) { return el('th', null, T(k)); }))),
+        el('tbody', null, rows)
+      ])),
+      el('p', { class: 'math-total' }, line)
+    ]);
+  }
+
+  // Gap report dialog: Met / Below level / Missing
+  function gapDialog(item) {
+    var groups = ['met', 'below', 'missing'].map(function (st) {
+      var rows = item.score.rows.filter(function (r) { return r.status === st; });
+      return el('section', { class: 'gap-group' }, [
+        el('h3', null, statusChip(st)),
+        rows.length ? el('ul', { class: 'gap-list' }, rows.map(function (r) {
+          var detail = st === 'below' ? T('gap.needs', { have: T('level.' + r.studentLevel), need: T('level.' + r.minLevel) })
+            : st === 'missing' ? T('gap.needs', { have: T('gap.notHave'), need: T('level.' + r.minLevel) }) : T('level.' + r.studentLevel);
+          return el('li', null, [el('strong', null, L('skill', r.name)), ' ', el('span', { class: 'badge badge-' + r.need }, T('need.' + r.need)), el('div', { class: 'muted small' }, detail)]);
+        })) : el('p', { class: 'muted small' }, T('gap.none'))
+      ]);
+    });
+    var d;
+    var body = el('div', null, [groups, el('div', { class: 'dialog-actions' },
+      el('button', { class: 'btn btn-outline', type: 'button', onclick: function () { d.close(); } }, T('gap.close')))]);
+    d = dialog(T('gap.title', { title: SB.i18n.listingTitle(item.listing) }), body);
+  }
+
+  // One job card with Gap report and Show math
+  function jobCard(item, ctx) {
+    var l = item.listing, s = item.score, open = !!ctx.ui.math[l.id];
+    return el('article', { class: 'card job' + (ctx.ui.highlightId === l.id ? ' highlight' : ''), 'data-id': l.id }, [
       el('div', { class: 'job-top' }, [
-        el('span', { class: 'rank', title: t('matches.rank', { n: item.rank }) }, '#' + item.rank),
+        el('span', { class: 'rank', title: T('matches.rank', { n: item.rank }) }, '#' + item.rank),
         el('div', { class: 'job-main' }, [
           el('h3', { class: 'job-title' }, SB.i18n.listingTitle(l)),
-          el('p', { class: 'muted' }, SB.i18n.label('sectors', l.sector) + ' - ' + SB.i18n.label('locations', l.location)),
-          el('span', { class: 'badge' }, t('type.' + l.type))
+          el('p', { class: 'muted' }, L('sectors', l.sector) + ' - ' + L('locations', l.location)),
+          el('div', { class: 'badges' }, [el('span', { class: 'badge' }, T('type.' + l.type)),
+            SB.data.visionSectors.indexOf(l.sector) >= 0 ? el('span', { class: 'badge badge-vision' }, T('badge.vision')) : null])
         ]),
         el('div', { class: 'pct', 'aria-label': s.pct + '%' }, s.pct + '%')
       ]),
       el('div', { class: 'bar', role: 'progressbar', 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': String(s.pct) },
         el('div', { class: 'bar-fill', style: 'width:' + s.pct + '%' })),
-      el('p', { class: 'muted small' }, t('matches.points', { earned: pts(s.earnedHp), total: pts(s.totalHp) }))
+      el('p', { class: 'muted small' }, T('matches.points', { earned: pts(s.earnedHp), total: pts(s.totalHp) })),
+      el('div', { class: 'card-actions' }, [
+        el('button', { class: 'btn btn-outline', type: 'button', onclick: function () { gapDialog(item); } }, T('gap.button')),
+        el('button', { class: 'btn btn-outline', type: 'button', 'aria-expanded': String(open),
+          onclick: function () { ctx.ui.math[l.id] = !open; ctx.act.render(); } }, open ? T('math.hide') : T('math.button'))
+      ]),
+      open ? mathDrawer(s) : null
     ]);
   }
 
   // Matches tab: all listings for the active student, sorted
-  function matches(state) {
-    var t = SB.i18n.t;
-    var student = state.students.filter(function (s) { return s.id === state.activeStudentId; })[0];
-    if (!student) return el('p', { class: 'muted' }, t('matches.noStudent'));
-    var ranked = SB.scoring.rankListings(state.listings, student);
-    if (!ranked.length) return el('p', { class: 'empty' }, t('matches.empty'));
+  function matches(ctx) {
+    if (!ctx.student) return el('p', { class: 'muted' }, T('matches.noStudent'));
+    var ranked = SB.scoring.rankListings(ctx.state.listings, ctx.student);
     return el('section', null, [
-      el('h2', { class: 'section-title' }, t('matches.title')),
-      el('p', { class: 'muted' }, t('matches.count', { n: ranked.length })),
-      el('div', { class: 'grid' }, ranked.map(jobCard))
+      el('h2', { class: 'section-title' }, T('matches.title')),
+      ranked.length ? el('div', { class: 'grid' }, ranked.map(function (x) { return jobCard(x, ctx); })) : el('p', { class: 'empty' }, T('matches.empty'))
     ]);
   }
 
-  SB.ui = { el: el, toast: toast, dialog: dialog, confirmDialog: confirmDialog, matches: matches };
+  // Profile tab: edit student, skills, add skill, add student
+  function profile(ctx) {
+    var st = ctx.student, ui = ctx.ui, act = ctx.act;
+    var skillRows = st.skills.map(function (sk) {
+      return el('li', { class: 'skill-row' }, [
+        el('span', { class: 'skill-name' }, L('skill', sk.name)),
+        select(levelOptions(), sk.level, function (e) { act.setSkillLevel(sk.name, e.target.value); }, sk.name + ' ' + T('profile.level')),
+        el('button', { class: 'btn btn-ghost btn-icon', type: 'button', 'aria-label': T('profile.remove', { skill: sk.name }),
+          onclick: function () { act.removeSkill(sk.name); } }, '\u2715')
+      ]);
+    });
+    function saveEdit() { act.saveStudent(document.getElementById('pf-name').value, document.getElementById('pf-major').value); }
+    return el('section', { class: 'stack' }, [
+      el('h2', { class: 'section-title' }, T('profile.title')),
+      el('div', { class: 'card stack' }, [
+        el('h3', null, T('profile.edit')),
+        el('div', { class: 'row' }, [
+          field(T('profile.name'), el('input', { class: 'input', type: 'text', maxlength: '80', value: st.name, id: 'pf-name', onchange: saveEdit })),
+          field(T('profile.major'), el('input', { class: 'input', type: 'text', maxlength: '80', value: st.major, id: 'pf-major', onchange: saveEdit }))
+        ]),
+        errorList(ui.errors.edit)
+      ]),
+      el('div', { class: 'card stack' }, [
+        el('h3', null, T('profile.skills')),
+        skillRows.length ? el('ul', { class: 'skill-list' }, skillRows) : el('p', { class: 'muted' }, T('profile.noSkills')),
+        el('div', { class: 'row row-end' }, [
+          field(T('profile.skillName'), bound(ctx, 'pf.skill', { list: 'dl-skills', maxlength: '60', id: 'pf-skill' })),
+          field(T('profile.level'), select(levelOptions(), ui.fields['pf.level'] || 'Beginner', function (e) { ui.fields['pf.level'] = e.target.value; }, T('profile.level'))),
+          el('button', { class: 'btn', type: 'button', onclick: function () { act.addSkill(ui.fields['pf.skill'], ui.fields['pf.level'] || 'Beginner'); } }, T('profile.addSkill'))
+        ]),
+        errorList(ui.errors.skill), skillDatalist(ctx)
+      ]),
+      el('div', { class: 'card stack' }, [
+        el('h3', null, T('profile.newStudent')),
+        el('div', { class: 'row row-end' }, [
+          field(T('profile.name'), bound(ctx, 'ns.name', { id: 'ns-name' })),
+          field(T('profile.major'), bound(ctx, 'ns.major', { id: 'ns-major' })),
+          el('button', { class: 'btn', type: 'button', onclick: function () { act.addStudent(ui.fields['ns.name'], ui.fields['ns.major']); } }, T('profile.addStudent'))
+        ]),
+        errorList(ui.errors.student)
+      ])
+    ]);
+  }
+
+  // Employer tab: add a listing (draft lives in ctx.ui.employer)
+  function employer(ctx) {
+    var d = ctx.ui.employer, errs = d.errors || [], act = ctx.act;
+    function bad(code) { return errs.some(function (e) { return e.code === code; }) ? ' invalid' : ''; }
+    function badRow(i) { return errs.some(function (e) { return e.row === i; }) ? ' invalid' : ''; }
+    var sectors = Object.keys(SB.data.labels.sectors), locations = Object.keys(SB.data.labels.locations);
+    ctx.state.listings.forEach(function (l) { if (sectors.indexOf(l.sector) < 0) sectors.push(l.sector); if (locations.indexOf(l.location) < 0) locations.push(l.location); });
+    var rows = d.skills.map(function (r, i) {
+      return el('div', { class: 'skill-form-row' }, [
+        el('input', { class: 'input' + badRow(i), type: 'text', list: 'dl-skills', maxlength: '60', value: r.name, 'aria-label': T('profile.skillName') + ' ' + (i + 1),
+          oninput: function (e) { r.name = e.target.value; } }),
+        select(SB.scoring.NEEDS.map(function (v) { return { value: v, text: T('need.' + v) }; }), r.need, function (e) { r.need = e.target.value; }, T('employer.need'), badRow(i)),
+        select(levelOptions(), r.minLevel, function (e) { r.minLevel = e.target.value; }, T('employer.minLevel'), badRow(i)),
+        el('button', { class: 'btn btn-ghost btn-icon', type: 'button', 'aria-label': T('employer.removeRow'),
+          onclick: function () { if (d.skills.length > 1) d.skills.splice(i, 1); else d.skills[0] = { name: '', need: 'Essential', minLevel: 'Beginner' }; act.render(); } }, '\u2715')
+      ]);
+    });
+    return el('section', { class: 'card stack' }, [
+      el('h2', { class: 'section-title' }, T('employer.title')),
+      field(T('employer.listingTitle'), el('input', { class: 'input' + bad('title_required'), type: 'text', maxlength: '80', value: d.title, oninput: function (e) { d.title = e.target.value; } })),
+      el('div', { class: 'row' }, [
+        field(T('employer.sector'), el('input', { class: 'input' + bad('sector_required'), type: 'text', list: 'dl-sectors', maxlength: '80', value: d.sector, oninput: function (e) { d.sector = e.target.value; } })),
+        field(T('employer.location'), el('input', { class: 'input' + bad('location_required'), type: 'text', list: 'dl-locations', maxlength: '80', value: d.location, oninput: function (e) { d.location = e.target.value; } })),
+        field(T('employer.type'), select([{ value: '', text: T('employer.choose') }, { value: 'Job', text: T('type.Job') }, { value: 'Internship', text: T('type.Internship') }],
+          d.type, function (e) { d.type = e.target.value; }, T('employer.type'), bad('type_required').trim()))
+      ]),
+      el('h3', null, T('employer.skills')),
+      el('div', { class: 'stack-sm' }, rows),
+      el('div', null, el('button', { class: 'btn btn-outline', type: 'button', onclick: function () { d.skills.push({ name: '', need: 'Desirable', minLevel: 'Beginner' }); act.render(); } }, T('employer.addRow'))),
+      errs.length ? el('div', null, [el('strong', null, T('employer.errors')), errorList(errs)]) : null,
+      el('div', null, el('button', { class: 'btn', type: 'button', onclick: function () { act.submitListing(); } }, T('employer.submit'))),
+      skillDatalist(ctx),
+      el('datalist', { id: 'dl-sectors' }, sectors.map(function (v) { return el('option', { value: v }); })),
+      el('datalist', { id: 'dl-locations' }, locations.map(function (v) { return el('option', { value: v }); }))
+    ]);
+  }
+
+  SB.ui = { el: el, toast: toast, dialog: dialog, confirmDialog: confirmDialog, matches: matches, profile: profile, employer: employer, T: T, L: L, field: field, select: select, bound: bound, errorList: errorList, pts: pts, levelOptions: levelOptions, skillDatalist: skillDatalist };
 })();
 if (typeof module !== 'undefined' && module.exports) module.exports = SB.ui;
