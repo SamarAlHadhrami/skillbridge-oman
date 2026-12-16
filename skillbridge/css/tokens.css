@@ -9,7 +9,7 @@
   --sand-50: #F6F3EF; --sand-100: #EFEBE5; --sand-200: #DEDAD3; --sand-300: #C9C4BA; --sand-500: #8A857A;
   --bg: var(--paper); --surface: #FFFFFF; --surface-2: #EFEBE5; --border: var(--line); --border-strong: #C9C4BA;
   --fg: var(--ink); --muted-fg: var(--ink-muted);
-  /* the highlight colours reuse the accent; Below keeps its own amber */
+  /* highlights use the accent colour; Below keeps its own amber */
   --accent: #1F4FFF; --accent-soft: #E8EEFF; --accent-fg: #173BD0; --gold: #1F4FFF; --gold-soft: #E8EEFF;
   --red: #B3261E; --red-soft: #FBE4E1;
   /* status */

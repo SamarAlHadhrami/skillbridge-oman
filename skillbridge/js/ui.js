@@ -212,7 +212,7 @@ var SB = (typeof window !== 'undefined') ? (window.SB = window.SB || {}) : {};
 
   var shownPct = {}; // listing id -> last displayed percent
 
-  // Count the percent up and fill the bar (NumberFlow style); skipped when motion is reduced
+  // Count the percent up and fill the bar; skipped when motion is reduced
   function animateCard(pctNode, fillNode, id, value) {
     var prev = shownPct[id]; shownPct[id] = value;
     if (reduced() || prev === value) return;
