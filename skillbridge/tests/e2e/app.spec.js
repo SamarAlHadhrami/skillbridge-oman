@@ -314,6 +314,75 @@ test('M9,Edge: AR toast + Arabic input', 'Arabic student/listing input shown as 
   ok((await titles(p)).includes('مهندس'));
 });
 
+// ---------- Phase 6 ----------
+const wiRows = p => p.$$eval('.table-wide tbody tr', r => r.map(x => ({ id: x.dataset.id, t: x.cells[0].textContent, pct: x.cells[1].textContent.replace(/\s+/g, ' ').trim(), rank: x.cells[2].textContent.replace(/\s+/g, ' ').trim() })));
+async function wiApply(p, name, level) {
+  await p.fill('#wi-skill', name);
+  await p.selectOption('.card:has(#wi-skill) .row select', level);
+  await p.click('button:has-text("Apply change")');
+}
+test('M10: What-If preview', 'apply Communication=Intermediate: new %, rank moves, counter; localStorage unchanged', async p => {
+  const before = JSON.stringify(await store(p));
+  await selectStudent(p, 's2'); await tab(p, 'whatif');
+  const before2 = JSON.stringify(await store(p));
+  const r0 = await wiRows(p);
+  await wiApply(p, 'Problem Solving', 'Intermediate');
+  eq(JSON.stringify(await store(p)), before2, 'storage changed by preview');
+  const r1 = await wiRows(p);
+  const sdi = r1.find(x => x.t === 'Software Developer Intern');
+  ok(sdi.pct.startsWith('13% -> '), sdi.pct);
+  ok(!sdi.pct.startsWith('13% -> 13%'), 'pct did not change: ' + sdi.pct);
+  ok(r1.some(x => /up \d/.test(x.rank)) || r1.some(x => /same/.test(x.rank)), 'rank text');
+  eq((await p.textContent('.counter')).trim().startsWith('Jobs at 70% or more: 1 -> '), true);
+  // sorted by what-if rank
+  const nextRanks = r1.map(x => +x.rank.match(/-> #(\d+)/)[1]); eq(nextRanks, [1, 2, 3, 4, 5, 6, 7]);
+  // real Matches unchanged
+  await tab(p, 'matches');
+  eq((await cards(p)).map(x => x.pct), ['100%', '50%', '33%', '33%', '29%', '25%', '13%']);
+  // Clear discards
+  await tab(p, 'whatif'); await p.click('button:has-text("Clear")');
+  eq(await wiRows(p), r0);
+  eq(await p.locator('.skill-list li').count(), 0);
+  eq(JSON.stringify(await store(p)), before2);
+});
+test('M10: What-If remove change', 'draft change list: remove one change, "None" removes a skill in the copy', async p => {
+  await tab(p, 'whatif');
+  await wiApply(p, 'English', ''); // Aisha loses English (A): hurts l1/l3/l5/l6...
+  const r = await wiRows(p);
+  ok(r.some(x => { const m = x.pct.match(/(\d+)% -> (\d+)%/); return +m[2] < +m[1]; }), 'some % must drop');
+  await p.click('button[aria-label^="Remove change"]');
+  ok((await p.textContent('.card:has(#wi-skill)')).includes('No changes yet.'));
+  eq(JSON.stringify((await store(p)).students[0].skills.some(s => s.name === 'English')), 'true');
+});
+test('M10,M7: What-If Save', 'Save writes draft to the real student, updates Matches and Top 3, persists, clears draft', async p => {
+  await tab(p, 'whatif');
+  await wiApply(p, 'Communication', 'Advanced');
+  await p.click('button:has-text("Save to profile")');
+  ok((await toastText(p)).includes('Saved to profile.'));
+  eq(await p.locator('.skill-list li').count(), 0, 'draft cleared');
+  await reload(p);
+  ok((await store(p)).students[0].skills.some(s => s.name === 'Communication' && s.level === 'Advanced'));
+  await tab(p, 'top3'); ok(!(await topCards(p)).some(x => x.skill === 'Communication'), 'Top 3 not updated');
+  await tab(p, 'matches'); const c = await cards(p);
+  eq(c.find(x => x.title === 'Logistics Coordinator').pct, '63%'); // 5/8
+});
+test('M10: What-If cleared on student switch', 'switching student clears the draft', async p => {
+  await tab(p, 'whatif'); await wiApply(p, 'SQL', 'Advanced');
+  eq(await p.locator('.skill-list li').count(), 1);
+  await selectStudent(p, 's2');
+  eq(await p.locator('.skill-list li').count(), 0);
+});
+test('M10,Edge: What-If validation', 'empty skill name shows an error and adds no change', async p => {
+  await tab(p, 'whatif'); await p.click('button:has-text("Apply change")');
+  ok(await p.isVisible('.errors')); eq(await p.locator('.skill-list li').count(), 0);
+});
+test('N1: 70% counter on Matches', 'Matches summary counts listings at 70%+ (real and filtered)', async p => {
+  await selectStudent(p, 's3');
+  eq((await summary(p)).trim(), '7 listings - 2 at 70% or more');
+  await p.selectOption('select[aria-label="Sector"]', 'Retail');
+  eq((await summary(p)).trim(), '1 listings - 1 at 70% or more');
+});
+
 async function main() {
   const browser = await chromium.launch();
   let fail = 0;

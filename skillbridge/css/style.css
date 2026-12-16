@@ -115,3 +115,12 @@ h3 { font-size: 15px; font-weight: 600; }
 .filters { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; margin-block: 12px; }
 .filters .field { flex: 0 1 160px; }
 .filters .field.grow { flex: 1 1 220px; }
+
+/* what-if */
+.note { background: var(--accent-soft); color: var(--accent); padding: 8px 12px; border-radius: var(--radius); font-weight: 500; }
+.counter { font-weight: 600; font-size: 16px; }
+.chip-neutral { background: var(--muted); color: var(--muted-fg); }
+.table-wide { font-size: 13px; }
+.table-wide td { white-space: normal; }
+.rank-move { white-space: nowrap; }
+.btn:disabled { opacity: .5; cursor: not-allowed; }

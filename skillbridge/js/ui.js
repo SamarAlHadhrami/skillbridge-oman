@@ -328,6 +328,56 @@ var SB = (typeof window !== 'undefined') ? (window.SB = window.SB || {}) : {};
     ]);
   }
 
-  SB.ui = { top3: top3, el: el, toast: toast, dialog: dialog, confirmDialog: confirmDialog, matches: matches, profile: profile, employer: employer, T: T, L: L, field: field, select: select, bound: bound, errorList: errorList, pts: pts, levelOptions: levelOptions, skillDatalist: skillDatalist };
+  // Draft skills = real skills with the what-if changes applied on a copy
+  function draftSkills(ctx) {
+    return ctx.ui.changes.reduce(function (sk, c) { return SB.scoring.applyDraft(sk, c.name, c.level); }, ctx.student.skills.map(function (x) { return { name: x.name, level: x.level }; }));
+  }
+
+  // What-If tab: preview changes on a copy, Save commits, Clear discards
+  function whatif(ctx) {
+    var ui = ctx.ui, act = ctx.act;
+    var w = SB.scoring.whatIf(ctx.state.listings, ctx.student, draftSkills(ctx));
+    var lvOpts = [{ value: '', text: T('whatif.none') }].concat(levelOptions());
+    var changeItems = ui.changes.map(function (c, i) {
+      return el('li', { class: 'skill-row' }, [
+        el('span', { class: 'skill-name' }, T('whatif.change', { skill: L('skill', c.name), level: c.level ? T('level.' + c.level) : T('whatif.none') })),
+        el('button', { class: 'btn btn-ghost btn-icon', type: 'button', 'aria-label': T('whatif.removeChange', { skill: c.name }), onclick: function () { act.wiRemove(i); } }, '\u2715')
+      ]);
+    });
+    var rows = w.next.map(function (x) {
+      var m = w.moves[x.listing.id], dp = m.nextPct - m.basePct, dr = m.baseRank - m.nextRank;
+      var rankTxt = dr > 0 ? '\u2191 ' + T('whatif.up', { n: dr }) : dr < 0 ? '\u2193 ' + T('whatif.down', { n: -dr }) : '= ' + T('whatif.same');
+      return el('tr', { 'data-id': x.listing.id }, [
+        el('td', null, SB.i18n.listingTitle(x.listing)),
+        el('td', { class: 'num' }, [m.basePct + '% -> ' + m.nextPct + '% ', el('span', { class: 'chip ' + (dp > 0 ? 'chip-met' : dp < 0 ? 'chip-missing' : 'chip-neutral') }, (dp > 0 ? '+' : '') + dp)]),
+        el('td', { class: 'num rank-move' }, '#' + m.baseRank + ' -> #' + m.nextRank + '  ' + rankTxt)
+      ]);
+    });
+    return el('section', { class: 'stack' }, [
+      el('h2', { class: 'section-title' }, T('whatif.title')),
+      el('p', { class: 'note' }, T('whatif.note')),
+      el('div', { class: 'card stack' }, [
+        el('div', { class: 'row row-end' }, [
+          field(T('whatif.skill'), bound(ctx, 'wi.skill', { list: 'dl-skills', id: 'wi-skill', maxlength: '60' })),
+          field(T('whatif.level'), select(lvOpts, ui.fields['wi.level'] === undefined ? 'Intermediate' : ui.fields['wi.level'], function (e) { ui.fields['wi.level'] = e.target.value; }, T('whatif.level'))),
+          el('button', { class: 'btn', type: 'button', onclick: function () { act.wiApply(ui.fields['wi.skill'], ui.fields['wi.level'] === undefined ? 'Intermediate' : ui.fields['wi.level']); } }, T('whatif.apply'))
+        ]),
+        errorList(ui.errors.whatif), skillDatalist(ctx),
+        el('h3', null, T('whatif.changes')),
+        changeItems.length ? el('ul', { class: 'skill-list' }, changeItems) : el('p', { class: 'muted' }, T('whatif.noChanges')),
+        el('div', { class: 'row' }, [
+          el('button', { class: 'btn', type: 'button', disabled: ui.changes.length ? null : true, onclick: act.wiSave }, T('whatif.save')),
+          el('button', { class: 'btn btn-outline', type: 'button', onclick: act.wiClear }, T('whatif.clear'))
+        ])
+      ]),
+      el('p', { class: 'counter', role: 'status' }, T('whatif.counter', { a: w.baseOver70, b: w.nextOver70 })),
+      el('div', { class: 'card table-wrap' }, el('table', { class: 'table table-wide' }, [
+        el('thead', null, el('tr', null, ['whatif.job', 'whatif.pct', 'whatif.rank'].map(function (k) { return el('th', null, T(k)); }))),
+        el('tbody', null, rows)
+      ]))
+    ]);
+  }
+
+  SB.ui = { whatif: whatif, top3: top3, el: el, toast: toast, dialog: dialog, confirmDialog: confirmDialog, matches: matches, profile: profile, employer: employer, T: T, L: L, field: field, select: select, bound: bound, errorList: errorList, pts: pts, levelOptions: levelOptions, skillDatalist: skillDatalist };
 })();
 if (typeof module !== 'undefined' && module.exports) module.exports = SB.ui;

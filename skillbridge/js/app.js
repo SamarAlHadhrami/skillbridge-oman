@@ -3,7 +3,7 @@
   var t = SB.i18n.t, el = SB.ui.el;
   var TABS = ['matches', 'profile', 'whatif', 'top3', 'employer'];
   var state = SB.store.load();
-  var ui = { tab: 'matches', filters: { q: '', sector: '', type: '' }, fields: {}, errors: {}, math: {}, highlightId: null,
+  var ui = { changes: [], tab: 'matches', filters: { q: '', sector: '', type: '' }, fields: {}, errors: {}, math: {}, highlightId: null,
     employer: freshEmployer() };
 
   // Empty employer form draft
@@ -44,6 +44,20 @@
       ui.errors.student = r.ok ? null : r.errors;
       if (r.ok) { ui.fields['ns.name'] = ''; ui.fields['ns.major'] = ''; resetStudentUi(); commit(); SB.ui.toast(t('toast.studentAdded')); } else render();
     },
+    wiApply: function (name, level) {
+      var v = SB.scoring.validateStudent({ name: 'x', major: 'x', skills: [{ name: name }] });
+      ui.errors.whatif = v.ok ? null : v.errors;
+      if (!v.ok) { render(); return; }
+      ui.changes.push({ name: String(name).trim().replace(/\s+/g, ' '), level: level || null });
+      ui.fields['wi.skill'] = ''; render();
+    },
+    wiRemove: function (i) { ui.changes.splice(i, 1); render(); },
+    wiClear: function () { ui.changes = []; ui.errors.whatif = null; render(); },
+    wiSave: function () {
+      var st = activeStudent();
+      st.skills = ui.changes.reduce(function (sk, c) { return SB.scoring.applyDraft(sk, c.name, c.level); }, st.skills);
+      ui.changes = []; commit(); SB.ui.toast(t('whatif.saved'));
+    },
     submitListing: function () {
       var r = SB.store.addListing(state, ui.employer);
       if (!r.ok) { ui.employer.errors = r.errors; render(); return; }
@@ -62,7 +76,7 @@
   };
 
   // Clear per-student UI state (used when the student changes)
-  function resetStudentUi() { ui.errors = {}; }
+  function resetStudentUi() { ui.errors = {}; ui.changes = []; }
 
   // Switch the active student
   function setStudent(id) { state.activeStudentId = id; resetStudentUi(); commit(); }
@@ -77,7 +91,7 @@
       el('div', { class: 'dialog-actions' }, [
         el('button', { class: 'btn btn-danger', type: 'button', onclick: function () {
           SB.ui.confirmDialog(t('confirm.reset'), t('confirm.yes'), t('confirm.no'), function () {
-            state = SB.store.reset(state); ui.employer = freshEmployer(); ui.math = {}; ui.errors = {}; d.close(); render(); SB.ui.toast(t('toast.reset'));
+            state = SB.store.reset(state); ui.employer = freshEmployer(); ui.math = {}; ui.errors = {}; ui.changes = []; d.close(); render(); SB.ui.toast(t('toast.reset'));
           });
         } }, t('data.reset')),
         el('button', { class: 'btn btn-outline', type: 'button', onclick: function () { d.close(); } }, t('data.close'))
@@ -112,6 +126,7 @@
   function panel(ctx) {
     if (ui.tab === 'matches') return SB.ui.matches(ctx);
     if (ui.tab === 'profile') return SB.ui.profile(ctx);
+    if (ui.tab === 'whatif') return SB.ui.whatif(ctx);
     if (ui.tab === 'top3') return SB.ui.top3(ctx);
     if (ui.tab === 'employer') return SB.ui.employer(ctx);
     return el('p', { class: 'muted' }, t('tab.placeholder'));
